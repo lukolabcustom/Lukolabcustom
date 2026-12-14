@@ -148,19 +148,38 @@ footer{padding:35px 20px;text-align:center;background:#f6f8f6;border-top:1px sol
  #cart{right:10px;bottom:10px;width:calc(100vw - 20px)}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Schermata iniziale Jungle */
+#jungleIntro{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;background:radial-gradient(circle at 50% 45%,#285d40 0%,#103b29 52%,#09291c 100%);color:#fff}
+#jungleIntro .jungle-inner{max-width:680px}
+#jungleIntro .jungle-kicker{font-size:10px;font-weight:800;letter-spacing:5px;color:#c1d5c4}
+#jungleIntro h1{font-size:clamp(38px,9vw,76px);line-height:1;letter-spacing:-2px;margin:22px 0 30px;color:#fff}
+#jungleIntro button{border:1px solid #dceadd;background:#fff;color:#174d35;border-radius:30px;padding:16px 30px;font-size:11px;font-weight:900;letter-spacing:2px}
+#jungleIntro button:hover{background:#edf3ee;transform:translateY(-2px)}
+#jungleIntro.gone{display:none}
+
 </style>
 </head>
 <body>
+
+<div id="jungleIntro" role="dialog" aria-label="Benvenuto in Luko Lab">
+ <div class="jungle-inner">
+  <div class="jungle-kicker">LUKØ LAB CUSTOM · JUNGLE SPIRIT</div>
+  <h1>ENTRA NELLA<br>GIUNGLA</h1>
+  <button type="button" onclick="enterJungle()">ENTRA</button>
+ </div>
+</div>
+
 <header class="site-header">
  <div class="header-left"><a class="menu-link" href="#shop">SHOP</a><a class="menu-link" href="#lookbook">LOOKBOOK</a></div>
- <a class="brand" href="#home">LUKO LAB<small>CUSTOM · HANDMADE</small></a>
+ <a class="brand" href="#home">LUKØ LAB<small>CUSTOM · HANDMADE</small></a>
  <div class="header-right"><a class="header-icon" href="#contatti" aria-label="Contatti">⌕</a><button class="header-icon" type="button" onclick="toggleCart()" aria-label="Apri carrello">♧</button></div>
 </header>
 <main id="home">
  <section class="hero">
   <div class="hero-inner">
    <div class="hero-kicker">CUSTOM · HANDMADE · JUNGLE SPIRIT</div>
-   <h1>LUKO <span>LAB</span></h1>
+   <h1>LUKØ <span>LAB</span></h1>
    <div class="hero-sub">BORN TO STAND OUT</div>
    <p class="hero-copy">Creazioni handmade, carattere unico. Ogni pezzo racconta una storia, ogni dettaglio fa la differenza.</p>
    <a class="primary-btn" href="#shop">SCOPRI LA COLLEZIONE</a>
@@ -212,7 +231,7 @@ footer{padding:35px 20px;text-align:center;background:#f6f8f6;border-top:1px sol
   </div>
  </section>
 </main>
-<footer><div class="footer-brand">LUKO LAB CUSTOM</div><div>CUSTOM · HANDMADE · JUNGLE SPIRIT</div><div class="footer-links"><a href="#home">HOME</a><a href="#shop">SHOP</a><a href="#lookbook">LOOKBOOK</a><a href="/admin.html">IL LAB</a><a href="#contatti">CONTATTI</a></div>Handmade pieces. Jungle spirit.</footer>
+<footer><div class="footer-brand">LUKØ LAB CUSTOM</div><div>CUSTOM · HANDMADE · JUNGLE SPIRIT</div><div class="footer-links"><a href="#home">HOME</a><a href="#shop">SHOP</a><a href="#lookbook">LOOKBOOK</a><a href="/admin.html">IL LAB</a><a href="#contatti">CONTATTI</a></div>Handmade pieces. Jungle spirit.</footer>
 
 <button id="cartToggle" type="button" onclick="toggleCart()" aria-label="Apri carrello">♧<span id="cartCount">0</span></button>
 <aside id="cart" class="hidden">
@@ -245,6 +264,10 @@ footer{padding:35px 20px;text-align:center;background:#f6f8f6;border-top:1px sol
 
 <script>
 "use strict";
+function enterJungle(){
+ const intro=document.getElementById("jungleIntro");
+ if(intro)intro.classList.add("gone");
+}
 let products=[],cart=[],favorites=[],showingFavorites=false;
 let currentProduct=null,currentImages=[],currentImageIndex=0,selectedSize="S";
 
@@ -269,11 +292,19 @@ async function loadProducts(){
   favorites=favorites.filter(id=>products.some(p=>p.id===id));save();updateFavoritesButton();renderProducts(getCurrentFilter());renderCart();renderLookbook();
  }catch(e){console.error(e);box.innerHTML='<div class="empty">Impossibile caricare la collezione. Riprova tra poco.</div>'}
 }
-function renderLookbook(){
- const box=document.getElementById("lookbookGrid"),imgs=[];
- products.forEach(p=>productImages(p).slice(0,2).forEach(src=>imgs.push({src,name:p.name})));
- if(!imgs.length){box.innerHTML='<div class="lookbook-empty">Le fotografie delle creazioni appariranno qui.</div>';return}
- box.innerHTML=imgs.slice(0,6).map(x=>`<div class="lookbook-tile"><img src="${esc(x.src)}" alt="${esc(x.name)}" loading="lazy"></div>`).join("");
+async function renderLookbook(){
+ const box=document.getElementById("lookbookGrid");
+ try{
+  const r=await fetch("/api/lookbook",{cache:"no-store"});
+  const data=await r.json();
+  const photos=Array.isArray(data.photos)?data.photos:[];
+  if(!r.ok)throw new Error("Lookbook non disponibile");
+  if(!photos.length){box.innerHTML='<div class="lookbook-empty">Le fotografie del Lookbook arriveranno presto.</div>';return}
+  box.innerHTML=photos.map((photo,i)=>`<div class="lookbook-tile"><img src="${esc(photo.url)}" alt="${esc(photo.alt||"Luko Lab Lookbook "+(i+1))}" loading="lazy"></div>`).join("");
+ }catch(e){
+  console.error("LOOKBOOK:",e);
+  box.innerHTML='<div class="lookbook-empty">Il Lookbook non è momentaneamente disponibile.</div>';
+ }
 }
 function renderProducts(filter="all"){
  const box=document.getElementById("products");let list=filter==="all"?products:products.filter(p=>p.category===filter);
