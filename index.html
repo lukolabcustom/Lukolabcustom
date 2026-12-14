@@ -188,6 +188,57 @@ footer{border-top:1px solid #294332}.footer-brand,.footer-links a{color:#b6d88c}
 #jungleIntro button:hover{transform:translateY(-3px) scale(1.03);box-shadow:0 0 22px #b5ff5e,0 0 55px #73bd32}
 #jungleIntro.gone{display:none}
 
+/* LUKO LAB — portale luminoso all'ingresso */
+#jungleIntro.is-launching{
+ animation:portalExit 1.55s ease forwards;
+ pointer-events:none;
+}
+#jungleIntro.is-launching::after{
+ content:"";
+ position:absolute;
+ inset:-35%;
+ z-index:3;
+ pointer-events:none;
+ background:radial-gradient(circle,
+  #fff 0%,#eaffc7 5%,#baff65 13%,
+  #83d638 24%,#55a92766 42%,transparent 65%);
+ opacity:0;
+ transform:scale(.12);
+ animation:portalWave 1.5s ease-out forwards;
+}
+#jungleIntro.is-launching .jungle-inner{
+ animation:portalContentOut 1.25s ease forwards;
+}
+#jungleIntro.is-launching button{
+ animation:portalButtonBlast 1.4s ease forwards;
+}
+@keyframes portalWave{
+ 0%{opacity:0;transform:scale(.12)}
+ 25%{opacity:1;transform:scale(.65)}
+ 65%{opacity:.9;transform:scale(1.25)}
+ 100%{opacity:0;transform:scale(1.9)}
+}
+@keyframes portalButtonBlast{
+ 0%{transform:scale(1);box-shadow:0 0 14px #9de94d}
+ 35%{transform:scale(1.12);box-shadow:0 0 45px #caff75,0 0 100px #a5ed45,0 0 160px #79d52b}
+ 65%{transform:scale(1.2);opacity:.9}
+ 100%{transform:scale(1.5);opacity:0}
+}
+@keyframes portalContentOut{
+ to{opacity:0;transform:scale(1.12);filter:blur(8px)}
+}
+@keyframes portalExit{
+ 0%,45%{opacity:1;filter:brightness(1)}
+ 65%{filter:brightness(1.8)}
+ 100%{opacity:0;filter:brightness(2.5)}
+}
+@media(prefers-reduced-motion:reduce){
+ #jungleIntro.is-launching,
+ #jungleIntro.is-launching::after,
+ #jungleIntro.is-launching .jungle-inner,
+ #jungleIntro.is-launching button{animation-duration:.01ms}
+}
+
 @keyframes logoFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
 @keyframes introReveal{from{opacity:0;transform:translateY(20px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes forestGlow{from{opacity:.55}to{opacity:1}}
@@ -353,7 +404,11 @@ footer{background:#0b2015;border-color:#456348;color:#aebea6}
 "use strict";
 function enterJungle(){
  const intro=document.getElementById("jungleIntro");
- if(intro)intro.classList.add("gone");
+ if(!intro || intro.classList.contains("is-launching")) return;
+ const button=intro.querySelector("button");
+ if(button) button.disabled=true;
+ intro.classList.add("is-launching");
+ window.setTimeout(()=>intro.classList.add("gone"),1550);
 }
 let products=[],cart=[],favorites=[],showingFavorites=false;
 let currentProduct=null,currentImages=[],currentImageIndex=0,selectedSize="S";
