@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#08170f">
 <meta name="description" content="Luko Lab Custom — Handmade pieces. Wild spirit.">
 <title>Luko Lab Custom — Handmade & Custom</title>
 <script src="https://embeds.iubenda.com/widgets/26825356-06ce-43a4-8e58-15215c31c983.js"></script>
@@ -149,14 +149,100 @@ footer{padding:35px 20px;text-align:center;background:#f6f8f6;border-top:1px sol
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* Schermata iniziale Jungle */
-#jungleIntro{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;background:radial-gradient(circle at 50% 45%,#285d40 0%,#103b29 52%,#09291c 100%);color:#fff}
-#jungleIntro .jungle-inner{max-width:680px}
-#jungleIntro .jungle-kicker{font-size:10px;font-weight:800;letter-spacing:5px;color:#c1d5c4}
-#jungleIntro h1{font-size:clamp(38px,9vw,76px);line-height:1;letter-spacing:-2px;margin:22px 0 30px;color:#fff}
-#jungleIntro button{border:1px solid #dceadd;background:#fff;color:#174d35;border-radius:30px;padding:16px 30px;font-size:11px;font-weight:900;letter-spacing:2px}
-#jungleIntro button:hover{background:#edf3ee;transform:translateY(-2px)}
+/* LUKO LAB — jungle immersiva e intro animata */
+:root{--green:#79b83b;--deep:#071b12;--sage:#8eaa78;--pale:#172d20;--ink:#edf4e9;--muted:#a8b8a5;--line:#294332;--paper:#0c1e14}
+body{background:#08170f;color:#edf4e9}
+.site-header{background:#07170feF;border-bottom:1px solid #294332;color:#edf4e9}
+.menu-link,.header-icon,.brand{color:#dcebd4}.brand small{color:#9db28e}
+.hero{background:radial-gradient(ellipse at 50% 45%,#25452d 0%,#102719 48%,#07170f 100%);color:#edf4e9}
+.hero:before{background:radial-gradient(circle,#315a36 0%,#102719 68%,transparent 100%)}
+.hero h1,.section-head h2,.product-info h3,.cart-header h2,.cart-total{color:#e8f2df}
+.hero-sub,.hero-copy,.section-head p,.product-desc,.about p,.bundle-panel p{color:#b4c3ae}
+.marquee,.lookbook,footer{background:#0d2116;border-color:#294332;color:#c2d2ba}
+.section{color:#edf4e9}.product-card,.bundle-panel,.about,.contact-card{background:#10251a;border-color:#294332;color:#e8f2df}
+.product-visual,.lookbook-tile{background:#183323}.product-image-track img{mix-blend-mode:normal}
+.filter-btn,#favoritesButton{background:#10251a;color:#cce2c0;border-color:#456344}.filter-btn.active,#favoritesButton.active{background:#6f9e38;color:#07170f}
+.detail-link,.contact-card{color:#b6d88c}.contact-card span{color:#b4c3ae}
+footer{border-top:1px solid #294332}.footer-brand,.footer-links a{color:#b6d88c}
+#cart{background:#10251a;color:#edf4e9;border-color:#456344} .cart-item{border-color:#294332}.cart-item strong{color:#edf4e9}.cart-meta{color:#a8b8a5}
+.qty button{background:#294332;color:#e8f2df}
+.primary-btn{background:#6f9e38;color:#07170f}
+#jungleIntro{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden;padding:28px;background:radial-gradient(ellipse at 50% 43%,#24472a 0%,#0b2114 52%,#030a06 100%);color:#fff;isolation:isolate}
+#jungleIntro:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 10%,#d4ff7b26,transparent 35%),radial-gradient(ellipse at 50% 100%,#7ebd2b24,transparent 40%);animation:forestGlow 6s ease-in-out infinite alternate}
+
+
+
+
+
+
+
+
+
+
+
+.jungle-inner{position:relative;z-index:2;width:min(90vw,620px);padding:22px 14px;animation:introReveal 1.8s ease both}
+.jungle-logo{width:clamp(120px,28vw,220px);height:auto;max-height:30vh;object-fit:contain;filter:brightness(0) invert(1) drop-shadow(0 0 18px #a5e75c99);animation:logoFloat 5s ease-in-out infinite}
+#jungleIntro .jungle-kicker{font-size:10px;font-weight:800;letter-spacing:5px;color:#c1d5a8;margin-top:18px}
+#jungleIntro h1{font-size:clamp(30px,7vw,58px);line-height:1.04;letter-spacing:1px;margin:17px 0 27px;color:#f2f8e9;text-shadow:0 5px 25px #000b}
+#jungleIntro button{border:1px solid #b9ef69;background:linear-gradient(135deg,#8bc83d,#477c24);color:#07170b;border-radius:999px;padding:17px 30px;font-size:11px;font-weight:950;letter-spacing:2px;box-shadow:0 0 14px #9de94d,0 0 42px #73bd3280;transition:transform .25s,box-shadow .25s;animation:buttonPulse 2.8s ease-in-out infinite}
+#jungleIntro button:hover{transform:translateY(-3px) scale(1.03);box-shadow:0 0 22px #b5ff5e,0 0 55px #73bd32}
 #jungleIntro.gone{display:none}
+
+@keyframes logoFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes introReveal{from{opacity:0;transform:translateY(20px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes forestGlow{from{opacity:.55}to{opacity:1}}
+@keyframes buttonPulse{0%,100%{box-shadow:0 0 14px #9de94d,0 0 30px #73bd3280}50%{box-shadow:0 0 24px #b5ff5e,0 0 55px #73bd32}}
+@media(prefers-reduced-motion:reduce){}
+
+
+/* LUKØ LAB — jungle atmosphere across the complete store */
+:root{--green:#a6d85b;--deep:#e7f2dc;--sage:#a9c58f;--pale:#24452f;--ink:#edf4e8;--muted:#b3c2ad;--line:#456348;--paper:#142b1d}
+body{background:#102619;color:#edf4e8}
+.site-header{background:rgba(9,28,17,.94);border-bottom:1px solid #456348}
+.menu-link,.header-icon,.brand{color:#e8f3df}
+.brand small{color:#a7bd9c}
+.hero{background:radial-gradient(ellipse at 50% 35%,rgba(83,126,56,.48),transparent 58%),linear-gradient(145deg,#183b25,#0b2015 75%)}
+.hero:before{background:radial-gradient(circle,rgba(119,163,75,.22),rgba(12,35,21,0) 70%)}
+.hero-kicker,.eyebrow,.product-category{color:#b4d48b}
+.hero h1,.section-head h2,.product-info h3,.cart-header h2,.modal-info h2,.footer-brand{color:#e9f4df}
+.hero h1 span{color:#a6d85b}
+.hero-sub,.hero-copy,.section-head p,.product-desc,.bundle-panel p,.about p,.contact-card span{color:#b8c8b0}
+.primary-btn,.filter-btn.active,.#favoritesButton.active{background:#6f9e36}
+.marquee{background:#1b3a26;border-color:#456348;color:#c5e5a1}
+.section{background:transparent}
+.filter-btn,#favoritesButton{background:#183523;color:#dcedcf;border-color:#55704c}
+.product-card{background:#183523;border:1px solid #34543a}
+.product-visual,.modal-photo{background:linear-gradient(145deg,#25452e,#102619)}
+.product-image-track img,.modal-photo img{mix-blend-mode:normal}
+.image-placeholder,.empty,.lookbook-empty{color:#b5c5ae}
+.image-nav button,.image-count,.heart{background:#e8f1df;color:#24452d}
+.product-info h3,.product-price{color:#eef5e9}
+.detail-link,.details-link,.view-label,.size-label{color:#c3e69a;border-color:#9fc875}
+.lookbook{background:linear-gradient(145deg,#183b25,#0d2417)}
+.lookbook-tile{background:#25452e;border:1px solid #456348}
+.bundle-panel{background:linear-gradient(145deg,#1d4029,#102619);border-color:#456348}
+.bundle-panel h3{color:#e7f2dc}
+.bundle-note{color:#b4c4ad}
+.about{border-color:#456348;background:rgba(24,53,35,.72)}
+.about h3{color:#c5e5a1}
+.contact-card{background:#183523;border-color:#456348;color:#dcedcf}
+footer{background:#0b2015;border-color:#456348;color:#aebea6}
+.footer-links a{color:#c5e5a1}
+#cartToggle,#checkoutBtn,.modal-add{background:#6f9e36;color:#07170b}
+#cart{background:#142b1d;border-color:#456348;color:#edf4e8}
+.cart-item{border-color:#456348}
+.cart-item strong,.cart-total{color:#e7f2dc}
+.qty button{background:#294b32;color:#e5f2d9}
+#shippingBox{background:#1b3825;border-color:#456348}
+#shippingBox label{color:#c5e5a1}
+#shippingZone{background:#102619;color:#edf4e8;border-color:#456348}
+#productModal{background:#102619;color:#edf4e8}
+.modal-top{background:rgba(12,32,20,.96);border-color:#456348}
+.modal-top button{color:#dcedcf}
+.choice-btn{background:#183523;color:#dcedcf;border-color:#55704c}
+.choice-btn.active{background:#6f9e36;color:#07170b}
+.modal-description,.modal-stock{color:#b8c8b0}
+@media(max-width:600px){.site-header{background:rgba(9,28,17,.96)}}
 
 </style>
 </head>
@@ -164,9 +250,10 @@ footer{padding:35px 20px;text-align:center;background:#f6f8f6;border-top:1px sol
 
 <div id="jungleIntro" role="dialog" aria-label="Benvenuto in Luko Lab">
  <div class="jungle-inner">
+  <img class="jungle-logo" src="/logo-lukolab-pulito.png" alt="Logo LUKØ LAB">
   <div class="jungle-kicker">LUKØ LAB CUSTOM · JUNGLE SPIRIT</div>
   <h1>ENTRA NELLA<br>GIUNGLA</h1>
-  <button type="button" onclick="enterJungle()">ENTRA</button>
+  <button type="button" onclick="enterJungle()">ENTRA NELLA GIUNGLA&nbsp; →</button>
  </div>
 </div>
 
