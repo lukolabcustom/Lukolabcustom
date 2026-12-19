@@ -1,11 +1,49 @@
+
 <!DOCTYPE html>
 <html lang="it">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111111">
 <title>Il Lab — Luko Lab Custom</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#111;color:#fff;font-family:Arial,sans-serif}.page{max-width:900px;margin:auto;padding:30px 18px 70px}.back{color:#fff;text-decoration:none;font-size:18px;display:inline-block;margin-bottom:40px}h1{font-size:48px;margin:0 0 8px}.subtitle{color:#aaa;font-size:24px;margin-bottom:40px}.card{background:#1d1d1d;border-radius:28px;padding:28px;margin-bottom:28px}h2{font-size:34px;margin-top:0}label{display:block;font-weight:bold;font-size:19px;margin:22px 0 9px}input,select{width:100%;padding:17px;border-radius:15px;border:2px solid #555;background:#111;color:#fff;font-size:18px}button{width:100%;padding:19px;border:0;border-radius:17px;background:#fff;color:#111;font-weight:bold;font-size:18px;margin-top:24px}.delete{background:#d93636;color:#fff}.msg{display:none;margin-top:16px;padding:13px;border-radius:12px;background:#292929}.preview{display:none;width:100%;max-height:380px;object-fit:cover;border-radius:16px;margin-top:14px}.product{border-top:1px solid #444;padding:25px 0}.product:first-child{border-top:0}.product img{width:100%;max-height:350px;object-fit:cover;border-radius:16px}.name{font-size:23px;font-weight:bold;margin-top:12px}.info{color:#aaa;margin-top:7px}@media(max-width:600px){h1{font-size:40px}.subtitle{font-size:21px}.card{padding:23px}}
+*{box-sizing:border-box}
+body{margin:0;background:#111;color:#fff;font-family:Arial,Helvetica,sans-serif}
+.page{max-width:900px;margin:auto;padding:28px 16px 70px}
+.back{color:#fff;text-decoration:none;font-size:17px;display:inline-block;margin-bottom:32px}
+h1{font-size:44px;margin:0 0 8px}
+.subtitle{color:#aaa;font-size:20px;margin-bottom:28px}
+.card{background:#1d1d1d;border-radius:24px;padding:24px;margin:0 0 24px}
+h2{font-size:29px;margin:0 0 18px}
+label{display:block;font-weight:700;font-size:16px;margin:19px 0 8px}
+input,select,textarea{width:100%;padding:15px;border-radius:13px;border:2px solid #555;background:#111;color:#fff;font-size:16px}
+textarea{min-height:100px;resize:vertical}
+button{width:100%;padding:17px;border:0;border-radius:15px;background:#fff;color:#111;font-weight:800;font-size:16px;margin-top:20px;cursor:pointer}
+button:disabled{opacity:.55;cursor:not-allowed}
+.secondary{background:#333;color:#fff}
+.delete{background:#b83232;color:#fff}
+.msg{display:none;margin-top:15px;padding:14px;border-radius:12px;background:#292929;line-height:1.5;overflow-wrap:anywhere}
+.preview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.preview-item{position:relative;min-width:0}
+.preview-item img{width:100%;height:180px;object-fit:cover;border-radius:12px;background:#333}
+.preview-item button{position:absolute;top:7px;right:7px;width:34px;height:34px;padding:0;margin:0;border-radius:50%;background:#111;color:#fff;font-size:20px}
+.hint{color:#aaa;font-size:13px;line-height:1.5;margin-top:8px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.product{border-top:1px solid #444;padding:22px 0}
+.product:first-child{border-top:0}
+.product img{width:100%;max-height:260px;object-fit:cover;border-radius:13px}
+.product-name{font-size:21px;font-weight:bold;margin-top:10px}
+.info{color:#aaa;margin-top:6px;font-size:14px}
+.stock-editor{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.stock-editor label{font-size:13px;margin:8px 0 6px}
+.stock-editor input{padding:11px}
+@media(max-width:600px){
+h1{font-size:38px}
+.subtitle{font-size:18px}
+.card{padding:19px}
+.row{grid-template-columns:1fr}
+.preview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 </style>
 </head>
 <body>
@@ -13,98 +51,518 @@
 <a class="back" href="/">← Torna allo shop</a>
 
 <section id="login">
-<h1>IL LAB</h1><div class="subtitle">Area privata Luko Lab Custom</div>
+<h1>IL LAB</h1>
+<div class="subtitle">Area privata Luko Lab Custom</div>
 <div class="card">
 <h2>Accesso</h2>
-<label>Password</label>
+<label for="password">Password</label>
 <input id="password" type="password" autocomplete="current-password" placeholder="Inserisci password">
-<button id="loginBtn">ENTRA NEL LAB</button>
+<button id="loginBtn" type="button">ENTRA NEL LAB</button>
 <div id="loginMsg" class="msg"></div>
 </div>
 </section>
 
 <section id="lab" style="display:none">
-<h1>IL LAB</h1><div class="subtitle">Gestisci i tuoi prodotti</div>
+<h1>IL LAB</h1>
+<div class="subtitle">Gestisci i tuoi prodotti</div>
+
 <div class="card">
 <h2>Aggiungi prodotto</h2>
-<label>Nome prodotto</label>
-<input id="name" placeholder="Es. Cappello Jungle">
-<label>Prezzo €</label>
-<input id="price" type="number" value="35" min="1" step="0.01">
-<label>Categoria</label>
-<select id="category"><option>Cappelli</option><option>Abbigliamento</option></select>
-<label>Foto</label>
-<input id="photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic">
-<img id="preview" class="preview">
-<button id="publish">PUBBLICA PRODOTTO</button>
+
+<label for="name">Nome prodotto</label>
+<input id="name" maxlength="120" placeholder="Es. Cappello Jungle">
+
+<div class="row">
+<div>
+<label for="price">Prezzo €</label>
+<input id="price" type="number" value="35" min="0.01" step="0.01">
+</div>
+<div>
+<label for="category">Categoria</label>
+<select id="category">
+<option value="Cappelli">Cappelli</option>
+<option value="Abbigliamento">Abbigliamento</option>
+</select>
+</div>
+</div>
+
+<div id="capStock">
+<label for="stockOne">Quantità disponibile — Taglia unica</label>
+<input id="stockOne" type="number" min="0" step="1" value="1">
+</div>
+
+<div id="clothesStock" style="display:none">
+<div class="row">
+<div>
+<label for="stockS">Quantità taglia S</label>
+<input id="stockS" type="number" min="0" step="1" value="0">
+</div>
+<div>
+<label for="stockM">Quantità taglia M</label>
+<input id="stockM" type="number" min="0" step="1" value="0">
+</div>
+</div>
+</div>
+
+<label for="material">Materiale</label>
+<input id="material" maxlength="500" placeholder="Es. Cotone">
+
+<label for="description">Descrizione</label>
+<textarea id="description" maxlength="3000" placeholder="Descrizione del prodotto"></textarea>
+
+<label for="inspiration">Ispirazione</label>
+<textarea id="inspiration" maxlength="2000" placeholder="Ispirazione del prodotto"></textarea>
+
+<label for="workmanship">Lavorazione</label>
+<textarea id="workmanship" maxlength="2000" placeholder="Dettagli della lavorazione"></textarea>
+
+<label for="fit">Vestibilità</label>
+<textarea id="fit" maxlength="1000" placeholder="Vestibilità e misure"></textarea>
+
+<label for="care">Cura del prodotto</label>
+<textarea id="care" maxlength="1500" placeholder="Istruzioni per la cura"></textarea>
+
+<label for="photos">Fotografie (massimo 10)</label>
+<input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+<div class="hint">Puoi selezionare più immagini insieme. Le immagini vengono ottimizzate prima del caricamento. Formati supportati: JPG, PNG e WebP.</div>
+
+<div id="previewGrid" class="preview-grid"></div>
+
+<button id="publish" type="button">PUBBLICA PRODOTTO</button>
 <div id="publishMsg" class="msg"></div>
 </div>
 
-<div class="card"><h2>Prodotti</h2><div id="products">Caricamento prodotti...</div></div>
+<div class="card">
+<h2>Prodotti pubblicati</h2>
+<div id="products">Caricamento prodotti...</div>
+</div>
 </section>
 </div>
 
 <script>
+"use strict";
+
 const $=id=>document.getElementById(id);
-async function json(r){const t=await r.text();try{return t?JSON.parse(t):{}}catch{return {error:"Risposta non valida dal server"}}}
+let selectedFiles=[];
+
+async function json(response){
+ const text=await response.text();
+ try{return text?JSON.parse(text):{}}
+ catch{return {error:"Risposta non valida dal server"}}
+}
+
+function showMessage(element,message){
+ element.textContent=message;
+ element.style.display="block";
+}
+
+function validQty(value){
+ const n=Number(value);
+ return Number.isInteger(n)&&n>=0&&n<=100000;
+}
+
+function updateCategoryFields(){
+ const clothes=$("category").value==="Abbigliamento";
+ $("capStock").style.display=clothes?"none":"block";
+ $("clothesStock").style.display=clothes?"block":"none";
+}
+
+$("category").addEventListener("change",updateCategoryFields);
 
 $("loginBtn").onclick=async()=>{
- const msg=$("loginMsg"),btn=$("loginBtn"),p=$("password").value.trim();msg.style.display="none";
- if(!p){msg.textContent="Inserisci la password.";msg.style.display="block";return}
- btn.disabled=true;btn.textContent="ACCESSO...";
- try{
-  const r=await fetch("/api/admin-login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:p})});
-  const d=await json(r);if(!r.ok)throw Error(d.error||"Password non corretta.");
-  $("login").style.display="none";$("lab").style.display="block";loadProducts();
- }catch(e){msg.textContent=e.message;msg.style.display="block"}finally{btn.disabled=false;btn.textContent="ENTRA NEL LAB"}
-};
-$("password").onkeydown=e=>{if(e.key==="Enter")$("loginBtn").click()};
+ const msg=$("loginMsg");
+ const btn=$("loginBtn");
+ const password=$("password").value.trim();
+ msg.style.display="none";
 
-$("photo").onchange=()=>{
- const f=$("photo").files[0],pr=$("preview");if(!f){pr.style.display="none";return}
- pr.src=URL.createObjectURL(f);pr.style.display="block";
+ if(!password){
+  showMessage(msg,"Inserisci la password.");
+  return;
+ }
+
+ btn.disabled=true;
+ btn.textContent="ACCESSO...";
+
+ try{
+  const response=await fetch("/api/admin-login",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({password})
+  });
+
+  const data=await json(response);
+
+  if(!response.ok)throw Error(data.error||"Password non corretta.");
+
+  $("login").style.display="none";
+  $("lab").style.display="block";
+  loadProducts();
+
+ }catch(error){
+  showMessage(msg,error.message||"Errore durante l'accesso.");
+ }finally{
+  btn.disabled=false;
+  btn.textContent="ENTRA NEL LAB";
+ }
 };
+
+$("password").onkeydown=event=>{
+ if(event.key==="Enter")$("loginBtn").click();
+};
+
+function renderPreviews(){
+ const grid=$("previewGrid");
+ grid.innerHTML="";
+
+ selectedFiles.forEach((file,index)=>{
+  const item=document.createElement("div");
+  item.className="preview-item";
+
+  const image=document.createElement("img");
+  image.alt="Anteprima foto "+(index+1);
+  image.src=URL.createObjectURL(file);
+
+  const remove=document.createElement("button");
+  remove.type="button";
+  remove.textContent="×";
+  remove.setAttribute("aria-label","Rimuovi foto");
+
+  remove.onclick=()=>{
+   URL.revokeObjectURL(image.src);
+   selectedFiles.splice(index,1);
+   renderPreviews();
+  };
+
+  item.append(image,remove);
+  grid.append(item);
+ });
+}
+
+$("photos").addEventListener("change",()=>{
+ const incoming=Array.from($("photos").files||[]);
+
+ if(selectedFiles.length+incoming.length>10){
+  showMessage($("publishMsg"),"Puoi selezionare al massimo 10 fotografie.");
+  $("photos").value="";
+  return;
+ }
+
+ selectedFiles=selectedFiles.concat(incoming);
+ $("photos").value="";
+ $("publishMsg").style.display="none";
+ renderPreviews();
+});
+
+async function optimizeImage(file){
+ if(!file.type.startsWith("image/")){
+  throw Error("Uno dei file selezionati non è un'immagine.");
+ }
+
+ let bitmap;
+
+ try{
+  bitmap=await createImageBitmap(file);
+ }catch{
+  throw Error("Non riesco ad aprire "+file.name+". Usa una foto JPG, PNG o WebP.");
+ }
+
+ const maxSide=1800;
+ const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+
+ const canvas=document.createElement("canvas");
+ canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+ canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+
+ const context=canvas.getContext("2d");
+ context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+ bitmap.close();
+
+ const blob=await new Promise(resolve=>{
+  canvas.toBlob(resolve,"image/jpeg",0.82);
+ });
+
+ if(!blob){
+  throw Error("Non riesco a preparare la foto "+file.name+".");
+ }
+
+ if(blob.size>8*1024*1024){
+  throw Error("La foto "+file.name+" supera il limite consentito.");
+ }
+
+ return {
+  blob,
+  filename:file.name.replace(/\.[^.]+$/,"")+".jpg"
+ };
+}
+
+function blobToDataUrl(blob){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result);
+  reader.onerror=()=>reject(new Error("Lettura della foto non riuscita."));
+  reader.readAsDataURL(blob);
+ });
+}
+
+async function uploadPhoto(file,index){
+ const optimized=await optimizeImage(file);
+ const data=await blobToDataUrl(optimized.blob);
+
+ const response=await fetch("/api/upload",{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({
+   filename:optimized.filename,
+   contentType:"image/jpeg",
+   data
+  })
+ });
+
+ const result=await json(response);
+
+ if(!response.ok||!result.url){
+  throw Error(result.error||"Errore durante il caricamento della foto "+(index+1)+".");
+ }
+
+ return result.url;
+}
 
 $("publish").onclick=async()=>{
- const btn=$("publish"),msg=$("publishMsg"),f=$("photo").files[0];
+ const btn=$("publish");
+ const msg=$("publishMsg");
  msg.style.display="none";
- const name=$("name").value.trim(),price=$("price").value,category=$("category").value;
- if(!name||!f){msg.textContent=!name?"Inserisci il nome del prodotto.":"Seleziona una foto.";msg.style.display="block";return}
- btn.disabled=true;btn.textContent="CARICAMENTO FOTO...";
+
+ const name=$("name").value.trim();
+ const price=Number($("price").value);
+ const category=$("category").value;
+
+ if(!name){
+  showMessage(msg,"Inserisci il nome del prodotto.");
+  return;
+ }
+
+ if(!Number.isFinite(price)||price<=0){
+  showMessage(msg,"Inserisci un prezzo valido.");
+  return;
+ }
+
+ if(selectedFiles.length<1){
+  showMessage(msg,"Seleziona almeno una fotografia.");
+  return;
+ }
+
+ let stock;
+
+ if(category==="Cappelli"){
+  if(!validQty($("stockOne").value)){
+   showMessage(msg,"Inserisci una quantità valida per il cappello.");
+   return;
+  }
+  stock={ONE:Number($("stockOne").value)};
+ }else{
+  if(!validQty($("stockS").value)||!validQty($("stockM").value)){
+   showMessage(msg,"Inserisci quantità valide per le taglie S e M.");
+   return;
+  }
+  stock={
+   S:Number($("stockS").value),
+   M:Number($("stockM").value)
+  };
+ }
+
+ btn.disabled=true;
+
  try{
-  const blobLib=await import("https://cdn.jsdelivr.net/npm/@vercel/blob@2.4.0/+esm");
-  const blob=await blobLib.upload(f.name,f,{access:"public",handleUploadUrl:"/api/upload"});
-  if(!blob?.url)throw Error("La foto non è stata caricata.");
-  btn.textContent="PUBBLICAZIONE...";
-  const r=await fetch("/api/products",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,price,category,image:blob.url})});
-  const d=await json(r);if(!r.ok)throw Error(d.error||"Impossibile pubblicare il prodotto.");
-  msg.textContent="Prodotto pubblicato con successo.";msg.style.display="block";
-  $("name").value="";$("price").value="35";$("photo").value="";$("preview").style.display="none";await loadProducts();
-    await loadLookbook();
- }catch(e){msg.textContent=e.message||"Errore durante il caricamento.";msg.style.display="block"}
- finally{btn.disabled=false;btn.textContent="PUBBLICA PRODOTTO"}
+  const images=[];
+
+  for(let i=0;i<selectedFiles.length;i++){
+   btn.textContent="CARICAMENTO FOTO "+(i+1)+"/"+selectedFiles.length;
+   images.push(await uploadPhoto(selectedFiles[i],i));
+  }
+
+  btn.textContent="PUBBLICAZIONE PRODOTTO...";
+
+  const payload={
+   name,
+   price,
+   category,
+   images,
+   stock,
+   material:$("material").value,
+   description:$("description").value,
+   inspiration:$("inspiration").value,
+   workmanship:$("workmanship").value,
+   fit:$("fit").value,
+   care:$("care").value
+  };
+
+  const response=await fetch("/api/products",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify(payload)
+  });
+
+  const result=await json(response);
+
+  if(!response.ok){
+   throw Error(result.error||"Impossibile pubblicare il prodotto.");
+  }
+
+  showMessage(
+   msg,
+   "Prodotto pubblicato correttamente con "+images.length+
+   " fotograf"+(images.length===1?"ia.":"ie.")
+  );
+
+  $("name").value="";
+  $("price").value="35";
+  $("stockOne").value="1";
+  $("stockS").value="0";
+  $("stockM").value="0";
+
+  ["material","description","inspiration","workmanship","fit","care"].forEach(id=>{
+   $(id).value="";
+  });
+
+  selectedFiles.forEach(file=>{});
+  selectedFiles=[];
+  $("previewGrid").innerHTML="";
+
+  await loadProducts();
+
+ }catch(error){
+  showMessage(msg,error.message||"Errore durante la pubblicazione.");
+ }finally{
+  btn.disabled=false;
+  btn.textContent="PUBBLICA PRODOTTO";
+ }
 };
 
 async function loadProducts(){
- const box=$("products");box.textContent="Caricamento prodotti...";
+ const box=$("products");
+ box.textContent="Caricamento prodotti...";
+
  try{
-  const r=await fetch("/api/products?refresh="+Date.now(),{cache:"no-store"}),d=await json(r);
-  if(!r.ok)throw Error(d.error||"Errore");
-  const ps=Array.isArray(d.products)?d.products:[];
-  if(!ps.length){box.innerHTML="<p>Nessun prodotto.</p>";return}
-  box.innerHTML=ps.map(p=>`<div class="product">${p.image?`<img src="${esc(p.image)}">`:""}<div class="name">${esc(p.name)}</div><div class="info">€ ${Number(p.price).toFixed(2)} · ${esc(p.category)}</div><button class="delete" data-id="${esc(p.id)}">ELIMINA PRODOTTO</button></div>`).join("");
-  box.querySelectorAll(".delete").forEach(b=>b.onclick=()=>deleteProduct(b.dataset.id));
- }catch(e){box.innerHTML="<p>Impossibile caricare i prodotti.</p>"}
+  const response=await fetch("/api/products?refresh="+Date.now(),{
+   cache:"no-store"
+  });
+
+  const data=await json(response);
+
+  if(!response.ok)throw Error(data.error||"Errore");
+
+  const products=Array.isArray(data.products)?data.products:[];
+
+  if(!products.length){
+   box.innerHTML="<p>Nessun prodotto pubblicato.</p>";
+   return;
+  }
+
+  box.innerHTML=products.map(product=>{
+   const images=Array.isArray(product.images)
+    ?product.images
+    :(product.image?[product.image]:[]);
+
+   const stock=product.stock||{};
+
+   const stockMarkup=product.category==="Abbigliamento"
+    ?'<div class="stock-editor"><div><label>Taglia S</label><input type="number" min="0" step="1" data-stock="S" value="'+Number(stock.S||0)+'"></div><div><label>Taglia M</label><input type="number" min="0" step="1" data-stock="M" value="'+Number(stock.M||0)+'"></div></div>'
+    :'<div class="stock-editor"><div><label>Taglia unica</label><input type="number" min="0" step="1" data-stock="ONE" value="'+Number(stock.ONE||0)+'"></div></div>';
+
+   return '<div class="product" data-id="'+escapeHtml(product.id)+'">'+
+    (images[0]?'<img src="'+escapeHtml(images[0])+'" alt="">':"")+
+    '<div class="product-name">'+escapeHtml(product.name)+'</div>'+
+    '<div class="info">€ '+Number(product.price).toFixed(2)+' · '+
+    escapeHtml(product.category)+' · '+images.length+' foto</div>'+
+    stockMarkup+
+    '<button type="button" class="secondary save-stock">SALVA SCORTE</button>'+
+    '<button type="button" class="delete delete-product">ELIMINA PRODOTTO</button>'+
+    '</div>';
+  }).join("");
+
+  box.querySelectorAll(".product").forEach(element=>{
+   element.querySelector(".save-stock").onclick=()=>saveStock(element);
+   element.querySelector(".delete-product").onclick=()=>deleteProduct(element.dataset.id);
+  });
+
+ }catch(error){
+  box.textContent=error.message||"Impossibile caricare i prodotti.";
+ }
 }
+
+async function saveStock(element){
+ const inputs=Array.from(element.querySelectorAll("[data-stock]"));
+ const stock={};
+
+ for(const input of inputs){
+  if(!validQty(input.value)){
+   alert("Inserisci quantità intere valide.");
+   return;
+  }
+  stock[input.dataset.stock]=Number(input.value);
+ }
+
+ const button=element.querySelector(".save-stock");
+ button.disabled=true;
+ button.textContent="SALVATAGGIO...";
+
+ try{
+  const response=await fetch("/api/products",{
+   method:"PATCH",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({
+    id:element.dataset.id,
+    stock
+   })
+  });
+
+  const data=await json(response);
+
+  if(!response.ok){
+   throw Error(data.error||"Impossibile aggiornare le scorte.");
+  }
+
+  button.textContent="SCORTE SALVATE";
+
+ }catch(error){
+  alert(error.message||"Errore durante il salvataggio.");
+  button.textContent="SALVA SCORTE";
+ }finally{
+  button.disabled=false;
+ }
+}
+
 async function deleteProduct(id){
  if(!confirm("Vuoi davvero eliminare questo prodotto?"))return;
+
  try{
-  const r=await fetch("/api/products",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})}),d=await json(r);
-  if(!r.ok)throw Error(d.error||"Impossibile eliminare il prodotto.");
+  const response=await fetch("/api/products",{
+   method:"DELETE",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({id})
+  });
+
+  const data=await json(response);
+
+  if(!response.ok){
+   throw Error(data.error||"Impossibile eliminare il prodotto.");
+  }
+
   await loadProducts();
- }catch(e){alert(e.message||"Errore durante l'eliminazione.")}
+
+ }catch(error){
+  alert(error.message||"Errore durante l'eliminazione.");
+ }
 }
-function esc(v){return String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;")}
+
+function escapeHtml(value){
+ return String(value??"")
+  .replaceAll("&","&amp;")
+  .replaceAll("<","&lt;")
+  .replaceAll(">","&gt;")
+  .replaceAll('"',"&quot;")
+  .replaceAll("'","&#039;");
+}
 </script>
 </body>
 </html>
