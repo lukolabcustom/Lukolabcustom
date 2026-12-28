@@ -1,4 +1,5 @@
 
+
 "use strict";
 
 const { neon } = require("@neondatabase/serverless");
@@ -251,7 +252,6 @@ module.exports = async function handler(req, res) {
     const totalShippingAmount =
       shippingBaseAmount + deliveryAmount;
 
-    // Controlla e aggrega gli articoli del carrello.
     const itemMap = new Map();
 
     for (const item of items) {
@@ -293,7 +293,6 @@ module.exports = async function handler(req, res) {
 
     const normalizedItems = Array.from(itemMap.values());
 
-    // Legge i prodotti dal catalogo Vercel Blob.
     const catalog = await getCatalog();
 
     const productMap = new Map(
@@ -344,20 +343,24 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // Crea la tabella delle prenotazioni se manca.
+    // La tabella esistente usa reservation_id e session_id.
+    // session_id è nullable e viene aggiornato dopo Stripe.
     await sql`
       CREATE TABLE IF NOT EXISTS stock_reservations (
-        id TEXT PRIMARY KEY,
-        status TEXT NOT NULL DEFAULT 'reserved',
+        reservation_id TEXT PRIMARY KEY,
+        session_id TEXT,
         items JSONB NOT NULL,
-        created_at TIMESTAMPTZ DEFAULT NOW(),
-        expires_at TIMESTAMPTZ NOT NULL
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        email_status TEXT,
+        email_attempt_at TIMESTAMPTZ,
+        email_sent_at TIMESTAMPTZ,
+        email_error TEXT
       )
     `;
 
     reservationId = crypto.randomUUID();
 
-    // Prenota le quantità usando la colonna quantity di Neon.
     const reservationResult = await sql`
       WITH requested AS (
         SELECT *
@@ -390,21 +393,21 @@ module.exports = async function handler(req, res) {
       ),
       inserted AS (
         INSERT INTO stock_reservations (
-          id,
+          reservation_id,
+          session_id,
           status,
-          items,
-          expires_at
+          items
         )
         SELECT
           ${reservationId},
+          NULL,
           'reserved',
-          ${JSON.stringify(stockRows)}::jsonb,
-          NOW() + INTERVAL '30 minutes'
+          ${JSON.stringify(stockRows)}::jsonb
         FROM guard
         WHERE guard.ok = 1
-        RETURNING id
+        RETURNING reservation_id
       )
-      SELECT id FROM inserted
+      SELECT reservation_id FROM inserted
     `;
 
     if (!reservationResult.length) {
@@ -415,7 +418,6 @@ module.exports = async function handler(req, res) {
 
     reservationCreated = true;
 
-    // Prepara i prodotti per Stripe.
     const lineItems = stockRows.map(item => ({
       price_data: {
         currency: "eur",
@@ -427,8 +429,6 @@ module.exports = async function handler(req, res) {
       quantity: item.quantity
     }));
 
-    // La spedizione è una singola voce, così il webhook
-    // può riconoscerla e non confonderla con i prodotti.
     lineItems.push({
       price_data: {
         currency: "eur",
@@ -481,6 +481,13 @@ module.exports = async function handler(req, res) {
       cancel_url: `${origin}/?checkout=cancel`
     });
 
+    // Collega la prenotazione alla sessione Stripe.
+    await sql`
+      UPDATE stock_reservations
+      SET session_id = ${session.id}
+      WHERE reservation_id = ${reservationId}
+    `;
+
     return send(res, 200, {
       url: session.url
     });
@@ -488,14 +495,13 @@ module.exports = async function handler(req, res) {
   } catch (error) {
     console.error("CHECKOUT ERROR:", error);
 
-    // Se Stripe non crea il pagamento, ripristina le quantità.
     if (reservationCreated && reservationId && sql) {
       try {
         await sql`
           WITH reservation AS (
             UPDATE stock_reservations
             SET status = 'released'
-            WHERE id = ${reservationId}
+            WHERE reservation_id = ${reservationId}
               AND status = 'reserved'
             RETURNING items
           ),
