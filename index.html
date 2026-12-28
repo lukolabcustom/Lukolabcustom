@@ -210,7 +210,18 @@ footer{padding:35px 20px;text-align:center;background:#173c28;border-top:1px sol
 .cart-total{display:flex;justify-content:space-between;margin-top:20px;font-size:16px;font-weight:900;color:var(--deep)}
 #shippingBox{margin-top:17px;padding:14px;background:#edf3e7;border:1px solid #d5dfc9}
 #shippingBox label{display:block;font-size:12px;font-weight:800;margin-bottom:9px;color:var(--green)}
-#shippingZone{width:100%;padding:12px;border:1px solid #d5dfc9;background:white;color:var(--deep);border-radius:8px}
+#shippingBox select{
+ width:100%;padding:12px;border:1px solid #d5dfc9;
+ background:white;color:var(--deep);border-radius:8px;
+}
+#shippingBox .delivery-choice{
+ display:flex;align-items:center;gap:9px;margin-top:14px;
+ font-size:12px;font-weight:700;color:var(--deep);
+}
+#shippingBox .delivery-choice input{
+ width:17px;height:17px;accent-color:#315a38;
+}
+.shipping-hint{font-size:10px;color:#718071;line-height:1.5;margin-top:8px}
 #checkoutBtn{width:100%;margin-top:17px;padding:15px;border:0;border-radius:8px;background:linear-gradient(135deg,#d4bd78,#a68a48);color:#173522;font-size:10px;font-weight:900;letter-spacing:1px}
 #checkoutBtn:disabled{opacity:.45}
 
@@ -455,16 +466,39 @@ footer{padding:35px 20px;text-align:center;background:#173c28;border-top:1px sol
 <aside id="cart" class="hidden">
  <div class="cart-header"><h2>Il tuo carrello</h2><button class="cart-close" type="button" onclick="closeCart()">×</button></div>
  <div id="cartItems"><div class="cart-meta">Il carrello è vuoto.</div></div>
+
  <div id="shippingBox">
-  <label for="shippingZone">Zona di spedizione</label>
-  <select id="shippingZone">
-   <option value="">Seleziona la zona</option>
-   <option value="north">Nord Italia — €5,00</option>
-   <option value="center">Centro Italia — €6,00</option>
-   <option value="south">Sud Italia — €7,00</option>
-   <option value="islands">Sicilia e Sardegna — €9,00</option>
+  <label for="shippingCountry">Paese di destinazione</label>
+  <select id="shippingCountry" onchange="updateShippingFields()">
+   <option value="">Caricamento Paesi…</option>
+   <option value="IT">Italia</option>
   </select>
+
+  <div id="italianShippingFields" style="display:none;margin-top:12px">
+   <label for="shippingZone">Zona italiana</label>
+   <select id="shippingZone">
+    <option value="">Seleziona la zona</option>
+    <option value="north">Nord Italia — €5,00</option>
+    <option value="center">Centro Italia — €6,00</option>
+    <option value="south">Sud Italia — €7,00</option>
+    <option value="islands">Sicilia e Sardegna — €9,00</option>
+   </select>
+  </div>
+
+  <div id="internationalShippingNote" class="shipping-hint" style="display:none">
+   La tariffa internazionale viene calcolata in base al Paese selezionato.
+  </div>
+
+  <label class="delivery-choice">
+   <input id="homeDelivery" type="checkbox">
+   <span>Consegna a domicilio (+ €5,00)</span>
+  </label>
+
+  <div id="shippingRatesMessage" class="shipping-hint">
+   Seleziona il Paese per visualizzare le opzioni di spedizione.
+  </div>
  </div>
+
  <div class="cart-total"><span>Totale prodotti</span><span>€<span id="total">0.00</span></span></div>
  <button id="checkoutBtn" type="button" onclick="checkout()">PAGA CON CARTA</button>
 </aside>
@@ -516,6 +550,7 @@ function enterJungle(){
 let products=[],cart=[],favorites=[],showingFavorites=false;
 let currentProduct=null,currentImages=[],currentImageIndex=0,selectedSize="S";
 let noticeTimer=null,modalButtonTimer=null;
+let availableShippingRates=[];
 
 function esc(v){
  return String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;")
@@ -586,6 +621,86 @@ function showCartNotice(product,size){
 
  if(noticeTimer)clearTimeout(noticeTimer);
  noticeTimer=setTimeout(()=>notice.classList.remove("show"),3000);
+}
+
+/* CARICA LE TARIFFE INTERNAZIONALI CONFIGURATE NELL'ADMIN */
+async function loadShippingRates(){
+ const countrySelect=document.getElementById("shippingCountry");
+ const message=document.getElementById("shippingRatesMessage");
+
+ try{
+  const response=await fetch("/api/shipping-rates",{cache:"no-store"});
+  const data=await response.json();
+
+  if(!response.ok)throw new Error(data.error||"Tariffe non disponibili");
+
+  availableShippingRates=Array.isArray(data.rates)?data.rates:[];
+
+  const countries=[...new Map(
+   availableShippingRates
+    .filter(rate=>rate&&rate.country_code&&rate.country_name)
+    .map(rate=>[String(rate.country_code).toUpperCase(),rate])
+  ).values()].sort((a,b)=>
+   String(a.country_name).localeCompare(String(b.country_name),"it")
+  );
+
+  countrySelect.innerHTML=
+   '<option value="">Seleziona il Paese</option>'+
+   '<option value="IT">Italia</option>'+
+   countries
+    .filter(rate=>String(rate.country_code).toUpperCase()!=="IT")
+    .map(rate=>{
+     const code=esc(String(rate.country_code).toUpperCase());
+     const name=esc(rate.country_name);
+     const region=rate.region==="europe"?"Europa":"Mondo";
+     return `<option value="${code}">${name} — ${region}</option>`;
+    }).join("");
+
+  message.textContent=countries.length
+   ?"Seleziona il Paese: le tariffe estere sono disponibili per i Paesi configurati."
+   :"Le spedizioni internazionali non sono ancora configurate.";
+
+ }catch(error){
+  console.error("SHIPPING RATES:",error);
+  countrySelect.innerHTML=
+   '<option value="">Seleziona il Paese</option>'+
+   '<option value="IT">Italia</option>';
+  message.textContent=
+   "Non è stato possibile caricare le tariffe internazionali. Puoi comunque selezionare Italia.";
+ }
+
+ updateShippingFields();
+}
+
+function updateShippingFields(){
+ const country=document.getElementById("shippingCountry").value;
+ const italian=document.getElementById("italianShippingFields");
+ const international=document.getElementById("internationalShippingNote");
+ const zone=document.getElementById("shippingZone");
+ const message=document.getElementById("shippingRatesMessage");
+
+ italian.style.display=country==="IT"?"block":"none";
+ international.style.display=country&&country!=="IT"?"block":"none";
+
+ if(country==="IT"){
+  message.textContent="Scegli la zona italiana: Nord €5, Centro €6, Sud €7, Sicilia e Sardegna €9.";
+ }else if(country&&country!=="IT"){
+  const rate=availableShippingRates.find(
+   item=>String(item.country_code).toUpperCase()===country
+  );
+  if(rate){
+   message.textContent=
+    "Spedizione per "+rate.country_name+": €"+
+    (Number(rate.amount_cents)/100).toFixed(2).replace(".",",")+
+    ". La tariffa sarà verificata al checkout.";
+  }else{
+   message.textContent="Tariffa non disponibile per questo Paese.";
+  }
+ }else{
+  message.textContent="Seleziona il Paese per visualizzare le opzioni di spedizione.";
+ }
+
+ if(country!=="IT"&&zone)zone.value="";
 }
 
 async function loadProducts(){
@@ -817,8 +932,31 @@ function toggleCart(){
 
 async function checkout(){
  if(!cart.length){alert("Il carrello è vuoto.");return}
- const shippingZone=document.getElementById("shippingZone").value;
- if(!shippingZone){alert("Seleziona la zona di spedizione.");return}
+
+ const countryCode=document.getElementById("shippingCountry").value;
+ if(!countryCode){
+  alert("Seleziona il Paese di destinazione.");
+  return;
+ }
+
+ const shippingZone=countryCode==="IT"
+  ?document.getElementById("shippingZone").value
+  :"international";
+
+ if(countryCode==="IT"&&!shippingZone){
+  alert("Seleziona la zona italiana.");
+  return;
+ }
+
+ if(countryCode!=="IT"&&!availableShippingRates.some(
+  rate=>String(rate.country_code).toUpperCase()===countryCode
+ )){
+  alert("Non è ancora disponibile una tariffa per questo Paese. Contattaci per un preventivo.");
+  return;
+ }
+
+ const homeDelivery=document.getElementById("homeDelivery").checked;
+
  for(const item of cart){
   const p=products.find(x=>x.id===item.id);
   if(!p){alert("Un prodotto non è più disponibile. Aggiorna la pagina.");return}
@@ -827,39 +965,59 @@ async function checkout(){
    alert("Disponibilità insufficiente per "+p.name+". Aggiorna il carrello.");return;
   }
  }
+
  const btn=document.getElementById("checkoutBtn");
- btn.disabled=true;btn.textContent="APERTURA PAGAMENTO…";
+ btn.disabled=true;
+ btn.textContent="APERTURA PAGAMENTO…";
+
  try{
   const r=await fetch("/api/checkout",{
-   method:"POST",headers:{"Content-Type":"application/json"},
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
    body:JSON.stringify({
     items:cart.map(item=>{
      const p=products.find(x=>x.id===item.id);
-     return{id:item.id,size:isSized(p)?item.size:"ONE",quantity:Number(item.quantity)};
+     return{
+      id:item.id,
+      size:isSized(p)?item.size:"ONE",
+      quantity:Number(item.quantity)
+     };
     }),
-    shippingZone
+    shippingZone,
+    countryCode,
+    homeDelivery
    })
   });
+
   const data=await r.json().catch(()=>({}));
-  if(!r.ok||!data.url)throw new Error(data.error||"Errore nel pagamento");
+
+  if(!r.ok||!data.url){
+   throw new Error(data.error||"Errore nel pagamento");
+  }
+
   window.location.href=data.url;
+
  }catch(e){
   console.error("CHECKOUT:",e);
   alert(e.message||"Non è stato possibile aprire il pagamento. Riprova.");
-  btn.disabled=false;btn.textContent="PAGA CON CARTA";
+  btn.disabled=false;
+  btn.textContent="PAGA CON CARTA";
  }
 }
 
 document.querySelectorAll(".filter-btn").forEach(btn=>{
  btn.addEventListener("click",()=>{
   document.querySelectorAll(".filter-btn").forEach(x=>x.classList.remove("active"));
-  btn.classList.add("active");renderProducts(btn.dataset.filter);
+  btn.classList.add("active");
+  renderProducts(btn.dataset.filter);
  });
 });
 
 try{
  const x=JSON.parse(localStorage.getItem("lukoCart")||"[]");
- if(Array.isArray(x))cart=x.filter(i=>i&&typeof i.id==="string"&&Number.isInteger(Number(i.quantity))&&Number(i.quantity)>0);
+ if(Array.isArray(x))cart=x.filter(
+  i=>i&&typeof i.id==="string"&&Number.isInteger(Number(i.quantity))&&Number(i.quantity)>0
+ );
 }catch{cart=[]}
 
 try{
@@ -869,6 +1027,7 @@ try{
 
 renderCart();
 updateFavoritesButton();
+loadShippingRates();
 loadProducts();
 </script>
 </body>
