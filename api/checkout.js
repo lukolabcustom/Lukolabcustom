@@ -1,17 +1,17 @@
 
-
-
 "use strict";
 
 const { neon } = require("@neondatabase/serverless");
+const { list } = require("@vercel/blob");
 const Stripe = require("stripe");
 const crypto = require("crypto");
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 const EUROPE_RATE = 1500;
 const WORLD_RATE = 2800;
 const HOME_DELIVERY_RATE = 500;
+
+const CURRENT_PREFIX = "catalog/current-";
+const OLD_CATALOG = "catalog/products.json";
 
 const EUROPE_CODES = new Set(`
 AD AL AT AX BA BE BG BY CH CY CZ DE DK EE ES FI FO FR
@@ -53,14 +53,62 @@ function getSql() {
     process.env.DATABASE_URL;
 
   if (!url) {
-    throw new Error("Database non configurato");
+    throw new Error("Connessione Neon non configurata");
   }
 
   return neon(url);
 }
 
-function response(res, status, data) {
+function send(res, status, data) {
   return res.status(status).json(data);
+}
+
+async function readBlob(blob) {
+  const separator = blob.url.includes("?") ? "&" : "?";
+
+  const response = await fetch(
+    blob.url + separator + "cacheBust=" + Date.now()
+  );
+
+  if (!response.ok) {
+    throw new Error("Impossibile leggere il catalogo prodotti");
+  }
+
+  const data = await response.json();
+
+  if (!Array.isArray(data)) {
+    throw new Error("Catalogo prodotti non valido");
+  }
+
+  return data;
+}
+
+async function getCatalog() {
+  const current = await list({
+    prefix: CURRENT_PREFIX
+  });
+
+  if (current.blobs && current.blobs.length > 0) {
+    const blobs = [...current.blobs].sort((a, b) =>
+      a.pathname.localeCompare(b.pathname)
+    );
+
+    return readBlob(blobs[blobs.length - 1]);
+  }
+
+  const old = await list({
+    prefix: OLD_CATALOG
+  });
+
+  const exactOld = old.blobs?.find(
+    blob => blob.pathname === OLD_CATALOG
+  );
+
+  if (exactOld) {
+    return readBlob(exactOld);
+  }
+
+  throw new Error("Catalogo prodotti non trovato");
 }
 
 function getShippingZoneName(zone) {
@@ -92,7 +140,6 @@ function getInternationalShipping(code) {
   const isEurope = EUROPE_CODES.has(code);
 
   return {
-    region: isEurope ? "europe" : "world",
     amount: isEurope ? EUROPE_RATE : WORLD_RATE,
     countryName: getCountryName(code)
   };
@@ -100,7 +147,7 @@ function getInternationalShipping(code) {
 
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
-    return response(res, 405, {
+    return send(res, 405, {
       error: "Metodo non consentito"
     });
   }
@@ -124,26 +171,32 @@ module.exports = async function handler(req, res) {
     } = req.body || {};
 
     if (!Array.isArray(items) || items.length === 0) {
-      return response(res, 400, {
+      return send(res, 400, {
         error: "Carrello vuoto"
       });
     }
 
-    if (homeDelivery !== undefined && typeof homeDelivery !== "boolean") {
-      return response(res, 400, {
+    if (
+      homeDelivery !== undefined &&
+      typeof homeDelivery !== "boolean"
+    ) {
+      return send(res, 400, {
         error: "Opzione consegna non valida"
       });
     }
 
     const wantsHomeDelivery = homeDelivery === true;
+
     const deliveryAmount = wantsHomeDelivery
       ? HOME_DELIVERY_RATE
       : 0;
 
-    const selectedCountry = String(countryCode || "IT").toUpperCase();
+    const selectedCountry = String(
+      countryCode || "IT"
+    ).toUpperCase();
 
     if (!/^[A-Z]{2}$/.test(selectedCountry)) {
-      return response(res, 400, {
+      return send(res, 400, {
         error: "Paese non valido"
       });
     }
@@ -157,8 +210,8 @@ module.exports = async function handler(req, res) {
       const zoneName = getShippingZoneName(shippingZone);
 
       if (!zoneName) {
-        return response(res, 400, {
-          error: "Seleziona una zona di spedizione valida"
+        return send(res, 400, {
+          error: "Seleziona una zona italiana valida"
         });
       }
 
@@ -172,18 +225,20 @@ module.exports = async function handler(req, res) {
       shippingBaseAmount = domesticRates[shippingZone];
       shippingCountryName = "Italia";
       shippingLabel = zoneName;
+
     } else {
       if (shippingZone !== "international") {
-        return response(res, 400, {
+        return send(res, 400, {
           error: "Zona internazionale non valida"
         });
       }
 
-      const international = getInternationalShipping(selectedCountry);
+      const international =
+        getInternationalShipping(selectedCountry);
 
       if (!international) {
-        return response(res, 400, {
-          error: "Paese non supportato per la spedizione"
+        return send(res, 400, {
+          error: "Paese non supportato"
         });
       }
 
@@ -196,7 +251,7 @@ module.exports = async function handler(req, res) {
     const totalShippingAmount =
       shippingBaseAmount + deliveryAmount;
 
-    // Normalizzazione e aggregazione degli articoli duplicati.
+    // Controlla e aggrega gli articoli del carrello.
     const itemMap = new Map();
 
     for (const item of items) {
@@ -211,7 +266,7 @@ module.exports = async function handler(req, res) {
         quantity > 20 ||
         !["S", "M", "ONE"].includes(size)
       ) {
-        return response(res, 400, {
+        return send(res, 400, {
           error: "Prodotto o quantità non validi"
         });
       }
@@ -223,7 +278,7 @@ module.exports = async function handler(req, res) {
         existing.quantity += quantity;
 
         if (existing.quantity > 20) {
-          return response(res, 400, {
+          return send(res, 400, {
             error: "Quantità massima superata"
           });
         }
@@ -237,24 +292,12 @@ module.exports = async function handler(req, res) {
     }
 
     const normalizedItems = Array.from(itemMap.values());
-    const productIds = [
-      ...new Set(normalizedItems.map(item => item.id))
-    ];
 
-    const products = await sql`
-      SELECT id, name, price
-      FROM products
-      WHERE id = ANY(${productIds})
-    `;
-
-    if (products.length !== productIds.length) {
-      return response(res, 400, {
-        error: "Uno o più prodotti non sono disponibili"
-      });
-    }
+    // Legge i prodotti dal catalogo Vercel Blob.
+    const catalog = await getCatalog();
 
     const productMap = new Map(
-      products.map(product => [
+      catalog.map(product => [
         String(product.id),
         product
       ])
@@ -266,16 +309,29 @@ module.exports = async function handler(req, res) {
       const product = productMap.get(item.id);
 
       if (!product) {
-        return response(res, 400, {
-          error: "Prodotto non trovato"
+        return send(res, 400, {
+          error: "Uno o più prodotti non sono disponibili"
         });
       }
 
       const price = Number(product.price);
 
       if (!Number.isFinite(price) || price <= 0) {
-        return response(res, 400, {
+        return send(res, 400, {
           error: "Prezzo prodotto non valido"
+        });
+      }
+
+      const correctSize =
+        product.category === "Cappelli"
+          ? item.size === "ONE"
+          : product.category === "Abbigliamento"
+            ? ["S", "M"].includes(item.size)
+            : false;
+
+      if (!correctSize) {
+        return send(res, 400, {
+          error: "Taglia non valida per questo prodotto"
         });
       }
 
@@ -288,6 +344,7 @@ module.exports = async function handler(req, res) {
       });
     }
 
+    // Crea la tabella delle prenotazioni se manca.
     await sql`
       CREATE TABLE IF NOT EXISTS stock_reservations (
         id TEXT PRIMARY KEY,
@@ -300,9 +357,7 @@ module.exports = async function handler(req, res) {
 
     reservationId = crypto.randomUUID();
 
-    // Prenotazione stock atomica.
-    // Se anche una sola taglia non ha disponibilità,
-    // l'intera operazione SQL fallisce senza prenotazioni parziali.
+    // Prenota le quantità usando la colonna quantity di Neon.
     const reservationResult = await sql`
       WITH requested AS (
         SELECT *
@@ -316,11 +371,11 @@ module.exports = async function handler(req, res) {
       ),
       updated AS (
         UPDATE product_stock AS ps
-        SET stock = ps.stock - requested.quantity
+        SET quantity = ps.quantity - requested.quantity
         FROM requested
         WHERE ps.product_id::text = requested."productId"
           AND ps.size = requested.size
-          AND ps.stock >= requested.quantity
+          AND ps.quantity >= requested.quantity
         RETURNING ps.product_id, ps.size
       ),
       guard AS MATERIALIZED (
@@ -353,11 +408,14 @@ module.exports = async function handler(req, res) {
     `;
 
     if (!reservationResult.length) {
-      throw new Error("Disponibilità insufficiente per uno o più prodotti");
+      throw new Error(
+        "Disponibilità insufficiente per uno o più prodotti"
+      );
     }
 
     reservationCreated = true;
 
+    // Prepara i prodotti per Stripe.
     const lineItems = stockRows.map(item => ({
       price_data: {
         currency: "eur",
@@ -369,6 +427,8 @@ module.exports = async function handler(req, res) {
       quantity: item.quantity
     }));
 
+    // La spedizione è una singola voce, così il webhook
+    // può riconoscerla e non confonderla con i prodotti.
     lineItems.push({
       price_data: {
         currency: "eur",
@@ -383,6 +443,10 @@ module.exports = async function handler(req, res) {
     });
 
     const origin = "https://lukolabcustom.vercel.app";
+
+    const stripe = new Stripe(
+      process.env.STRIPE_SECRET_KEY
+    );
 
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
@@ -399,7 +463,8 @@ module.exports = async function handler(req, res) {
       billing_address_collection: "auto",
       customer_creation: "always",
 
-      expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+      expires_at:
+        Math.floor(Date.now() / 1000) + 30 * 60,
 
       metadata: {
         reservationId,
@@ -416,14 +481,14 @@ module.exports = async function handler(req, res) {
       cancel_url: `${origin}/?checkout=cancel`
     });
 
-    return response(res, 200, {
+    return send(res, 200, {
       url: session.url
     });
 
   } catch (error) {
-    console.error("Checkout error:", error);
+    console.error("CHECKOUT ERROR:", error);
 
-    // Se Stripe non crea la sessione, ripristina lo stock.
+    // Se Stripe non crea il pagamento, ripristina le quantità.
     if (reservationCreated && reservationId && sql) {
       try {
         await sql`
@@ -436,7 +501,7 @@ module.exports = async function handler(req, res) {
           ),
           restored AS (
             UPDATE product_stock AS ps
-            SET stock = ps.stock + item.quantity
+            SET quantity = ps.quantity + item.quantity
             FROM reservation,
             LATERAL jsonb_to_recordset(reservation.items)
               AS item(
@@ -452,15 +517,15 @@ module.exports = async function handler(req, res) {
         `;
       } catch (rollbackError) {
         console.error(
-          "Errore ripristino stock:",
+          "ERRORE RIPRISTINO QUANTITÀ:",
           rollbackError
         );
       }
     }
 
-    return response(res, 500, {
+    return send(res, 500, {
       error: error.message ||
-        "Errore durante la creazione del checkout"
+        "Errore durante la creazione del pagamento"
     });
   }
 };
