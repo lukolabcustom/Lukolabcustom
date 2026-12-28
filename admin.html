@@ -15,6 +15,7 @@ h1{font-size:44px;margin:0 0 8px}
 .subtitle{color:#aaa;font-size:20px;margin-bottom:28px}
 .card{background:#1d1d1d;border-radius:24px;padding:24px;margin:0 0 24px}
 h2{font-size:29px;margin:0 0 18px}
+h3{font-size:19px;margin:0 0 12px}
 label{display:block;font-weight:700;font-size:16px;margin:19px 0 8px}
 input,select,textarea{width:100%;padding:15px;border-radius:13px;border:2px solid #555;background:#111;color:#fff;font-size:16px}
 textarea{min-height:100px;resize:vertical}
@@ -37,12 +38,20 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .stock-editor{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
 .stock-editor label{font-size:13px;margin:8px 0 6px}
 .stock-editor input{padding:11px}
+.rate-item{border-top:1px solid #444;padding:17px 0}
+.rate-name{font-size:17px;font-weight:800}
+.rate-info{font-size:13px;color:#aaa;margin-top:6px}
+.rate-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rate-actions button{margin-top:12px}
+.section-note{background:#292929;padding:14px;border-radius:12px;color:#ccc;font-size:13px;line-height:1.6;margin-bottom:15px}
+.price-input{position:relative}
 @media(max-width:600px){
 h1{font-size:38px}
 .subtitle{font-size:18px}
 .card{padding:19px}
 .row{grid-template-columns:1fr}
 .preview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rate-actions{grid-template-columns:1fr}
 }
 </style>
 </head>
@@ -64,8 +73,127 @@ h1{font-size:38px}
 
 <section id="lab" style="display:none">
 <h1>IL LAB</h1>
-<div class="subtitle">Gestisci i tuoi prodotti</div>
+<div class="subtitle">Gestisci prodotti e spedizioni</div>
 
+<!-- GESTIONE SPEDIZIONI -->
+<div class="card">
+<h2>Spedizioni internazionali</h2>
+<div class="section-note">
+Imposta qui il costo della spedizione per ogni Paese. Il prezzo viene utilizzato automaticamente durante il checkout. Le tariffe italiane restano gestite separatamente.
+</div>
+
+<label for="countryCode">Paese</label>
+<select id="countryCode">
+<option value="">Seleziona un Paese</option>
+<optgroup label="Europa">
+<option value="AL">Albania</option>
+<option value="AD">Andorra</option>
+<option value="AT">Austria</option>
+<option value="BE">Belgio</option>
+<option value="BA">Bosnia ed Erzegovina</option>
+<option value="BG">Bulgaria</option>
+<option value="CY">Cipro</option>
+<option value="HR">Croazia</option>
+<option value="DK">Danimarca</option>
+<option value="EE">Estonia</option>
+<option value="FI">Finlandia</option>
+<option value="FR">Francia</option>
+<option value="DE">Germania</option>
+<option value="GI">Gibilterra</option>
+<option value="GR">Grecia</option>
+<option value="IE">Irlanda</option>
+<option value="IS">Islanda</option>
+<option value="XK">Kosovo</option>
+<option value="LV">Lettonia</option>
+<option value="LI">Liechtenstein</option>
+<option value="LT">Lituania</option>
+<option value="LU">Lussemburgo</option>
+<option value="MK">Macedonia del Nord</option>
+<option value="MT">Malta</option>
+<option value="MD">Moldavia</option>
+<option value="MC">Monaco</option>
+<option value="ME">Montenegro</option>
+<option value="NO">Norvegia</option>
+<option value="NL">Paesi Bassi</option>
+<option value="PL">Polonia</option>
+<option value="PT">Portogallo</option>
+<option value="CZ">Repubblica Ceca</option>
+<option value="RO">Romania</option>
+<option value="SM">San Marino</option>
+<option value="RS">Serbia</option>
+<option value="SK">Slovacchia</option>
+<option value="SI">Slovenia</option>
+<option value="ES">Spagna</option>
+<option value="SE">Svezia</option>
+<option value="CH">Svizzera</option>
+<option value="UA">Ucraina</option>
+<option value="HU">Ungheria</option>
+<option value="GB">Regno Unito</option>
+<option value="VA">Città del Vaticano</option>
+</optgroup>
+<optgroup label="Resto del mondo">
+<option value="US">Stati Uniti</option>
+<option value="CA">Canada</option>
+<option value="MX">Messico</option>
+<option value="BR">Brasile</option>
+<option value="AR">Argentina</option>
+<option value="CL">Cile</option>
+<option value="CO">Colombia</option>
+<option value="AU">Australia</option>
+<option value="NZ">Nuova Zelanda</option>
+<option value="JP">Giappone</option>
+<option value="CN">Cina</option>
+<option value="HK">Hong Kong</option>
+<option value="KR">Corea del Sud</option>
+<option value="IN">India</option>
+<option value="TH">Thailandia</option>
+<option value="SG">Singapore</option>
+<option value="AE">Emirati Arabi Uniti</option>
+<option value="SA">Arabia Saudita</option>
+<option value="IL">Israele</option>
+<option value="TR">Turchia</option>
+<option value="ZA">Sudafrica</option>
+<option value="EG">Egitto</option>
+<option value="MA">Marocco</option>
+<option value="TN">Tunisia</option>
+<option value="DZ">Algeria</option>
+<option value="NG">Nigeria</option>
+<option value="KE">Kenya</option>
+<option value="PH">Filippine</option>
+<option value="MY">Malesia</option>
+<option value="ID">Indonesia</option>
+<option value="VN">Vietnam</option>
+<option value="TW">Taiwan</option>
+<option value="QA">Qatar</option>
+<option value="KW">Kuwait</option>
+<option value="BH">Bahrein</option>
+<option value="OM">Oman</option>
+</optgroup>
+</select>
+
+<div class="row">
+<div>
+<label for="shippingRegion">Area geografica</label>
+<select id="shippingRegion">
+<option value="europe">Europa</option>
+<option value="world">Resto del mondo</option>
+</select>
+</div>
+<div>
+<label for="shippingPrice">Prezzo spedizione (€)</label>
+<input id="shippingPrice" type="number" min="0" max="1000" step="0.01" placeholder="Es. 15.00">
+</div>
+</div>
+
+<button id="saveRate" type="button">SALVA TARIFFA</button>
+<div id="rateMsg" class="msg"></div>
+
+<h3 style="margin-top:30px">Tariffe salvate</h3>
+<div id="ratesList">Caricamento tariffe...</div>
+<button id="refreshRates" type="button" class="secondary">AGGIORNA ELENCO</button>
+</div>
+
+<!-- AGGIUNGI PRODOTTO -->
 <div class="card">
 <h2>Aggiungi prodotto</h2>
 
@@ -132,6 +260,7 @@ h1{font-size:38px}
 <div id="publishMsg" class="msg"></div>
 </div>
 
+<!-- PRODOTTI PUBBLICATI -->
 <div class="card">
 <h2>Prodotti pubblicati</h2>
 <div id="products">Caricamento prodotti...</div>
@@ -161,6 +290,7 @@ function validQty(value){
  return Number.isInteger(n)&&n>=0&&n<=100000;
 }
 
+/* LOGIN */
 function updateCategoryFields(){
  const clothes=$("category").value==="Abbigliamento";
  $("capStock").style.display=clothes?"none":"block";
@@ -197,6 +327,7 @@ $("loginBtn").onclick=async()=>{
   $("login").style.display="none";
   $("lab").style.display="block";
   loadProducts();
+  loadRates();
 
  }catch(error){
   showMessage(msg,error.message||"Errore durante l'accesso.");
@@ -210,6 +341,150 @@ $("password").onkeydown=event=>{
  if(event.key==="Enter")$("loginBtn").click();
 };
 
+/* GESTIONE TARIFFE */
+async function loadRates(){
+ const box=$("ratesList");
+ box.textContent="Caricamento tariffe...";
+
+ try{
+  const response=await fetch("/api/shipping-rates?refresh="+Date.now(),{
+   cache:"no-store"
+  });
+
+  const data=await json(response);
+
+  if(!response.ok)throw Error(data.error||"Impossibile caricare le tariffe.");
+
+  const rates=Array.isArray(data.rates)?data.rates:[];
+
+  if(!rates.length){
+   box.innerHTML='<p class="hint">Non hai ancora inserito tariffe internazionali.</p>';
+   return;
+  }
+
+  box.innerHTML=rates.map(rate=>{
+   const region=rate.region==="europe"?"Europa":"Resto del mondo";
+
+   return `
+    <div class="rate-item" data-code="${escapeHtml(rate.countryCode)}">
+     <div class="rate-name">${escapeHtml(rate.countryName)}</div>
+     <div class="rate-info">
+      ${escapeHtml(rate.countryCode)} · ${region} ·
+      €${(Number(rate.amountCents)/100).toFixed(2)}
+     </div>
+     <div class="rate-actions">
+      <button type="button" class="secondary edit-rate">MODIFICA</button>
+      <button type="button" class="delete delete-rate">ELIMINA</button>
+     </div>
+    </div>
+   `;
+  }).join("");
+
+  box.querySelectorAll(".rate-item").forEach(element=>{
+   const code=element.dataset.code;
+
+   element.querySelector(".edit-rate").onclick=()=>{
+    const rate=rates.find(item=>item.countryCode===code);
+    if(!rate)return;
+
+    $("countryCode").value=rate.countryCode;
+    $("shippingRegion").value=rate.region;
+    $("shippingPrice").value=(Number(rate.amountCents)/100).toFixed(2);
+
+    $("rateMsg").style.display="none";
+    $("countryCode").scrollIntoView({behavior:"smooth",block:"center"});
+   };
+
+   element.querySelector(".delete-rate").onclick=()=>deleteRate(code);
+  });
+
+ }catch(error){
+  box.textContent=error.message||"Errore durante il caricamento delle tariffe.";
+ }
+}
+
+$("saveRate").onclick=async()=>{
+ const btn=$("saveRate");
+ const msg=$("rateMsg");
+
+ msg.style.display="none";
+
+ const countryCode=$("countryCode").value;
+ const countryName=$("countryCode").selectedOptions[0]?.textContent.trim();
+ const region=$("shippingRegion").value;
+ const price=Number($("shippingPrice").value);
+
+ if(!countryCode){
+  showMessage(msg,"Seleziona un Paese.");
+  return;
+ }
+
+ if(!Number.isFinite(price)||price<0||price>1000){
+  showMessage(msg,"Inserisci un prezzo valido tra 0 e 1000 euro.");
+  return;
+ }
+
+ const amountCents=Math.round(price*100);
+
+ btn.disabled=true;
+ btn.textContent="SALVATAGGIO...";
+
+ try{
+  const response=await fetch("/api/shipping-rates",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({
+    countryCode,
+    countryName,
+    region,
+    amountCents
+   })
+  });
+
+  const data=await json(response);
+
+  if(!response.ok)throw Error(data.error||"Impossibile salvare la tariffa.");
+
+  showMessage(msg,"Tariffa di "+countryName+" salvata: €"+(amountCents/100).toFixed(2)+".");
+
+  $("countryCode").value="";
+  $("shippingPrice").value="";
+
+  await loadRates();
+
+ }catch(error){
+  showMessage(msg,error.message||"Errore durante il salvataggio.");
+ }finally{
+  btn.disabled=false;
+  btn.textContent="SALVA TARIFFA";
+ }
+};
+
+async function deleteRate(countryCode){
+ if(!confirm("Vuoi eliminare la tariffa di "+countryCode+"?"))return;
+
+ try{
+  const response=await fetch("/api/shipping-rates",{
+   method:"DELETE",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({countryCode})
+  });
+
+  const data=await json(response);
+
+  if(!response.ok)throw Error(data.error||"Impossibile eliminare la tariffa.");
+
+  showMessage($("rateMsg"),"Tariffa eliminata.");
+  await loadRates();
+
+ }catch(error){
+  showMessage($("rateMsg"),error.message||"Errore durante l'eliminazione.");
+ }
+}
+
+$("refreshRates").onclick=loadRates;
+
+/* ANTEPRIMA FOTOGRAFIE */
 function renderPreviews(){
  const grid=$("previewGrid");
  grid.innerHTML="";
@@ -253,6 +528,7 @@ $("photos").addEventListener("change",()=>{
  renderPreviews();
 });
 
+/* OTTIMIZZAZIONE FOTO */
 async function optimizeImage(file){
  if(!file.type.startsWith("image/")){
   throw Error("Uno dei file selezionati non è un'immagine.");
@@ -327,6 +603,7 @@ async function uploadPhoto(file,index){
  return result.url;
 }
 
+/* PUBBLICAZIONE PRODOTTI */
 $("publish").onclick=async()=>{
  const btn=$("publish");
  const msg=$("publishMsg");
@@ -438,6 +715,7 @@ $("publish").onclick=async()=>{
  }
 };
 
+/* ELENCO PRODOTTI */
 async function loadProducts(){
  const box=$("products");
  box.textContent="Caricamento prodotti...";
@@ -555,6 +833,7 @@ async function deleteProduct(id){
  }
 }
 
+/* SICUREZZA TESTI */
 function escapeHtml(value){
  return String(value??"")
   .replaceAll("&","&amp;")
