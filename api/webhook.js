@@ -22,7 +22,6 @@ function getHeader(req, name) {
   const key = Object.keys(req.headers || {}).find(
     header => header.toLowerCase() === name.toLowerCase()
   );
-
   return key ? req.headers[key] : undefined;
 }
 
@@ -64,10 +63,6 @@ async function prepareReservationTable(sql) {
   `;
 }
 
-/*
- * RIPRISTINO SCORTE
- * La tabella product_stock utilizza quantity.
- */
 async function releaseReservation(sql, reservationId) {
   if (!reservationId) return false;
 
@@ -75,7 +70,7 @@ async function releaseReservation(sql, reservationId) {
     WITH reservation AS (
       UPDATE stock_reservations
       SET status = 'released'
-      WHERE id = ${reservationId}
+      WHERE reservation_id = ${reservationId}
         AND status = 'reserved'
       RETURNING items
     ),
@@ -108,14 +103,14 @@ async function completeReservation(sql, reservationId) {
   await sql`
     UPDATE stock_reservations
     SET status = 'completed'
-    WHERE id = ${reservationId}
+    WHERE reservation_id = ${reservationId}
       AND status = 'reserved'
   `;
 
   const rows = await sql`
-    SELECT id, status
+    SELECT reservation_id, status
     FROM stock_reservations
-    WHERE id = ${reservationId}
+    WHERE reservation_id = ${reservationId}
     LIMIT 1
   `;
 
@@ -125,11 +120,9 @@ async function completeReservation(sql, reservationId) {
 
   if (rows[0].status !== "completed") {
     throw new Error(
-      "La prenotazione non risulta completata: " + rows[0].status
+      "Prenotazione non completata: " + rows[0].status
     );
   }
-
-  return true;
 }
 
 async function claimOrderEmail(sql, reservationId) {
@@ -139,7 +132,7 @@ async function claimOrderEmail(sql, reservationId) {
       email_status = 'sending',
       email_attempt_at = NOW(),
       email_error = NULL
-    WHERE id = ${reservationId}
+    WHERE reservation_id = ${reservationId}
       AND status = 'completed'
       AND (
         email_status IN ('pending', 'failed')
@@ -148,7 +141,7 @@ async function claimOrderEmail(sql, reservationId) {
           AND email_attempt_at < NOW() - INTERVAL '5 minutes'
         )
       )
-    RETURNING id
+    RETURNING reservation_id
   `;
 
   return rows.length > 0;
@@ -161,8 +154,7 @@ async function markEmailSent(sql, reservationId) {
       email_status = 'sent',
       email_sent_at = NOW(),
       email_error = NULL
-    WHERE id = ${reservationId}
-      AND status = 'completed'
+    WHERE reservation_id = ${reservationId}
   `;
 }
 
@@ -176,8 +168,7 @@ async function markEmailFailed(sql, reservationId, error) {
     SET
       email_status = 'failed',
       email_error = ${message}
-    WHERE id = ${reservationId}
-      AND status = 'completed'
+    WHERE reservation_id = ${reservationId}
       AND email_status = 'sending'
   `;
 }
@@ -216,15 +207,15 @@ async function buildOrder(session) {
 
 async function sendOrderEmail(order) {
   if (!process.env.ORDER_EMAIL_TO) {
-    throw new Error("Variabile ORDER_EMAIL_TO non configurata");
+    throw new Error("ORDER_EMAIL_TO non configurata");
   }
 
   if (!process.env.RESEND_API_KEY) {
-    throw new Error("Variabile RESEND_API_KEY non configurata");
+    throw new Error("RESEND_API_KEY non configurata");
   }
 
   if (!process.env.RESEND_FROM_EMAIL) {
-    throw new Error("Variabile RESEND_FROM_EMAIL non configurata");
+    throw new Error("RESEND_FROM_EMAIL non configurata");
   }
 
   const {
@@ -270,8 +261,7 @@ async function sendOrderEmail(order) {
   const html = `
     <div style="font-family:Arial,sans-serif;color:#222;max-width:700px;margin:auto;">
       <h1 style="color:#244b36;">Nuovo ordine Luko Lab Custom</h1>
-
-      <p>È stato completato un pagamento.</p>
+      <p>Pagamento completato.</p>
 
       <h2>Cliente</h2>
       <p><strong>Nome:</strong> ${escapeHtml(customer.name || "Non disponibile")}</p>
@@ -285,16 +275,13 @@ async function sendOrderEmail(order) {
       <table style="width:100%;border-collapse:collapse;">
         <thead>
           <tr>
-            <th style="padding:10px;text-align:left;border-bottom:2px solid #244b36;">Prodotto</th>
-            <th style="padding:10px;text-align:center;border-bottom:2px solid #244b36;">Quantità</th>
-            <th style="padding:10px;text-align:right;border-bottom:2px solid #244b36;">Totale</th>
+            <th style="padding:10px;text-align:left;">Prodotto</th>
+            <th style="padding:10px;text-align:center;">Quantità</th>
+            <th style="padding:10px;text-align:right;">Totale</th>
           </tr>
         </thead>
         <tbody>
-          ${
-            productRows ||
-            '<tr><td colspan="3">Nessun prodotto trovato</td></tr>'
-          }
+          ${productRows || '<tr><td colspan="3">Nessun prodotto trovato</td></tr>'}
         </tbody>
       </table>
 
@@ -302,11 +289,7 @@ async function sendOrderEmail(order) {
       <p><strong>Paese:</strong> ${escapeHtml(shippingCountryName)}</p>
       <p><strong>Spedizione:</strong> ${euro(shippingBaseAmount)}</p>
       <p><strong>Consegna a domicilio:</strong> ${homeDelivery ? "Sì" : "No"}</p>
-      ${
-        homeDelivery
-          ? `<p><strong>Supplemento domicilio:</strong> ${euro(homeDeliveryAmount)}</p>`
-          : ""
-      }
+      ${homeDelivery ? `<p><strong>Supplemento domicilio:</strong> ${euro(homeDeliveryAmount)}</p>` : ""}
       <p><strong>Totale spedizione:</strong> ${euro(shippingAmount)}</p>
 
       <h2>Pagamento</h2>
@@ -327,9 +310,7 @@ async function sendOrderEmail(order) {
   });
 
   if (result.error) {
-    throw new Error(
-      result.error.message || "Invio email non riuscito"
-    );
+    throw new Error(result.error.message || "Invio email non riuscito");
   }
 }
 
@@ -339,7 +320,6 @@ module.exports = async function handler(req, res) {
   }
 
   if (!process.env.STRIPE_WEBHOOK_SECRET) {
-    console.error("STRIPE_WEBHOOK_SECRET non configurata");
     return res.status(500).send("Webhook non configurato");
   }
 
@@ -372,17 +352,12 @@ module.exports = async function handler(req, res) {
         const session = event.data.object;
         const reservationId = session.metadata?.reservationId;
 
-        if (session.payment_status !== "paid") {
-          break;
-        }
+        if (session.payment_status !== "paid") break;
 
         await completeReservation(sql, reservationId);
 
         const claimed = await claimOrderEmail(sql, reservationId);
-
-        if (!claimed) {
-          break;
-        }
+        if (!claimed) break;
 
         try {
           const order = await buildOrder(session);
@@ -390,34 +365,20 @@ module.exports = async function handler(req, res) {
           await markEmailSent(sql, reservationId);
         } catch (emailError) {
           console.error("Errore invio email ordine:", emailError);
-
           await markEmailFailed(sql, reservationId, emailError);
-
           throw emailError;
         }
 
         break;
       }
 
-      case "checkout.session.expired": {
-        const session = event.data.object;
-
-        await releaseReservation(
-          sql,
-          session.metadata?.reservationId
-        );
-
-        break;
-      }
-
+      case "checkout.session.expired":
       case "checkout.session.async_payment_failed": {
         const session = event.data.object;
-
         await releaseReservation(
           sql,
           session.metadata?.reservationId
         );
-
         break;
       }
 
@@ -431,7 +392,7 @@ module.exports = async function handler(req, res) {
     console.error("Errore gestione webhook:", error);
 
     return res.status(500).json({
-      error: "Errore durante la gestione del webhook"
+      error: "Errore durante la gestione dell'ordine"
     });
   }
 };
