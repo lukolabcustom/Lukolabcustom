@@ -1,6 +1,4 @@
 
-
-
 const https = require("https");
 const crypto = require("crypto");
 const { list } = require("@vercel/blob");
@@ -9,12 +7,26 @@ const { neon } = require("@neondatabase/serverless");
 const CURRENT_PREFIX = "catalog/current-";
 const OLD_CATALOG = "catalog/products.json";
 
-const shippingOptions = {
-  north: { name: "Spedizione Nord Italia", amount: 500 },
-  center: { name: "Spedizione Centro Italia", amount: 600 },
-  south: { name: "Spedizione Sud Italia", amount: 700 },
-  islands: { name: "Spedizione Sicilia e Sardegna", amount: 900 }
+const ITALIAN_SHIPPING = {
+  north: {
+    name: "Spedizione Nord Italia",
+    amount: 500
+  },
+  center: {
+    name: "Spedizione Centro Italia",
+    amount: 600
+  },
+  south: {
+    name: "Spedizione Sud Italia",
+    amount: 700
+  },
+  islands: {
+    name: "Spedizione Sicilia e Sardegna",
+    amount: 900
+  }
 };
+
+const HOME_DELIVERY_AMOUNT = 500;
 
 function getSql() {
   const url =
@@ -22,7 +34,9 @@ function getSql() {
     process.env.neon_POSTGRES_PRISMA_URL ||
     process.env.DATABASE_URL;
 
-  if (!url) throw new Error("Connessione Neon non configurata");
+  if (!url) {
+    throw new Error("Connessione Neon non configurata");
+  }
 
   return neon(url);
 }
@@ -133,7 +147,11 @@ async function reserveStock(sql, item) {
 
   if (!rows.length) {
     throw new Error(
-      `Disponibilità insufficiente per ${item.name}, ${item.size === "ONE" ? "taglia unica" : "taglia " + item.size}`
+      `Disponibilità insufficiente per ${item.name}, ${
+        item.size === "ONE"
+          ? "taglia unica"
+          : "taglia " + item.size
+      }`
     );
   }
 }
@@ -150,11 +168,7 @@ async function restoreStock(sql, reservations) {
   }
 }
 
-/*
-  RILASCIO SICURO:
-  prima cambia lo stato della prenotazione,
-  poi restituisce le quantità.
-*/
+/* RILASCIO SICURO DELLA PRENOTAZIONE */
 async function releaseReservation(sql, reservationId) {
   const rows = await sql`
     UPDATE stock_reservations
@@ -166,7 +180,102 @@ async function releaseReservation(sql, reservationId) {
 
   if (!rows.length) return;
 
-  await restoreStock(sql, rows[0].items || []);
+  let items = rows[0].items || [];
+
+  if (typeof items === "string") {
+    items = JSON.parse(items);
+  }
+
+  await restoreStock(sql, items);
+}
+
+/* VERIFICA LA DESTINAZIONE E CALCOLA LA SPEDIZIONE */
+async function getShipping(sql, body) {
+  const countryCode = String(
+    body.countryCode || ""
+  ).trim().toUpperCase();
+
+  const homeDelivery = body.homeDelivery === true;
+
+  if (
+    body.homeDelivery !== undefined &&
+    typeof body.homeDelivery !== "boolean"
+  ) {
+    throw new Error("Scelta della consegna non valida");
+  }
+
+  let shipping;
+
+  if (countryCode === "IT") {
+    const shippingZone = body.shippingZone;
+    const option = ITALIAN_SHIPPING[shippingZone];
+
+    if (!option) {
+      throw new Error("Seleziona una zona italiana valida");
+    }
+
+    shipping = {
+      countryCode: "IT",
+      countryName: "Italia",
+      region: "italy",
+      zone: shippingZone,
+      name: option.name,
+      amount: option.amount
+    };
+
+  } else {
+    if (!/^[A-Z]{2}$/.test(countryCode)) {
+      throw new Error("Seleziona un Paese di destinazione valido");
+    }
+
+    const rows = await sql`
+      SELECT
+        country_code,
+        country_name,
+        region,
+        amount_cents
+      FROM shipping_rates
+      WHERE country_code = ${countryCode}
+      LIMIT 1
+    `;
+
+    if (!rows.length) {
+      throw new Error(
+        "Non è ancora disponibile una tariffa di spedizione per questo Paese. Contattaci per un preventivo."
+      );
+    }
+
+    const rate = rows[0];
+    const amount = Number(rate.amount_cents);
+
+    if (
+      !Number.isInteger(amount) ||
+      amount < 0 ||
+      amount > 100000
+    ) {
+      throw new Error("Tariffa di spedizione non valida");
+    }
+
+    shipping = {
+      countryCode: rate.country_code,
+      countryName: rate.country_name,
+      region: rate.region,
+      zone: rate.region,
+      name: "Spedizione " + rate.country_name,
+      amount
+    };
+  }
+
+  return {
+    ...shipping,
+    homeDelivery,
+    homeDeliveryAmount: homeDelivery
+      ? HOME_DELIVERY_AMOUNT
+      : 0,
+    totalAmount:
+      shipping.amount +
+      (homeDelivery ? HOME_DELIVERY_AMOUNT : 0)
+  };
 }
 
 module.exports = async function handler(req, res) {
@@ -192,7 +301,12 @@ module.exports = async function handler(req, res) {
   const reserved = [];
 
   try {
-    const { items, shippingZone } = req.body || {};
+    const {
+      items,
+      shippingZone,
+      countryCode,
+      homeDelivery
+    } = req.body || {};
 
     if (
       !Array.isArray(items) ||
@@ -204,16 +318,16 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    const shipping = shippingOptions[shippingZone];
+    sql = getSql();
 
-    if (!shipping) {
-      return res.status(400).json({
-        error: "Zona di spedizione non valida"
-      });
-    }
+    /* CALCOLO SPEDIZIONE DAL DATABASE */
+    const shipping = await getShipping(sql, {
+      shippingZone,
+      countryCode,
+      homeDelivery
+    });
 
     const catalog = await getCatalog();
-    sql = getSql();
 
     const quantities = new Map();
 
@@ -324,10 +438,7 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    /*
-      CREA LA TABELLA DELLE PRENOTAZIONI
-      Se esiste già, non modifica i dati.
-    */
+    /* CREA TABELLA PRENOTAZIONI */
     await sql`
       CREATE TABLE IF NOT EXISTS stock_reservations (
         reservation_id TEXT PRIMARY KEY,
@@ -360,7 +471,7 @@ module.exports = async function handler(req, res) {
 
     reservationCreated = true;
 
-    /* PREPARA I PRODOTTI PER STRIPE */
+    /* PREPARA LE RIGHE PRODOTTO PER STRIPE */
     const params = [];
 
     validated.forEach((item, index) => {
@@ -386,8 +497,8 @@ module.exports = async function handler(req, res) {
       );
     });
 
-    /* SPEDIZIONE */
-    const shippingIndex = validated.length;
+    /* RIGA SPEDIZIONE */
+    let shippingIndex = validated.length;
 
     params.push(
       [`line_items[${shippingIndex}][price_data][currency]`, "eur"],
@@ -399,17 +510,48 @@ module.exports = async function handler(req, res) {
         `line_items[${shippingIndex}][price_data][unit_amount]`,
         String(shipping.amount)
       ],
-      [`line_items[${shippingIndex}][quantity]`, "1"],
+      [`line_items[${shippingIndex}][quantity]`, "1"]
+    );
+
+    /* SUPPLEMENTO CONSEGNA A DOMICILIO */
+    if (shipping.homeDelivery) {
+      shippingIndex++;
+
+      params.push(
+        [`line_items[${shippingIndex}][price_data][currency]`, "eur"],
+        [
+          `line_items[${shippingIndex}][price_data][product_data][name]`,
+          "Spedizione - Supplemento consegna a domicilio"
+        ],
+        [
+          `line_items[${shippingIndex}][price_data][unit_amount]`,
+          String(HOME_DELIVERY_AMOUNT)
+        ],
+        [`line_items[${shippingIndex}][quantity]`, "1"]
+      );
+    }
+
+    /* CONFIGURAZIONE CHECKOUT STRIPE */
+    params.push(
       ["mode", "payment"],
       ["payment_method_types[0]", "card"],
-      ["shipping_address_collection[allowed_countries][0]", "IT"],
+
+      [
+        "shipping_address_collection[allowed_countries][0]",
+        shipping.countryCode
+      ],
+
       ["phone_number_collection[enabled]", "true"],
       ["billing_address_collection", "auto"],
       ["customer_creation", "always"],
-      ["metadata[shippingZone]", shippingZone],
+
+      ["metadata[shippingZone]", String(shipping.zone)],
+      ["metadata[shippingCountryCode]", shipping.countryCode],
+      ["metadata[shippingCountryName]", shipping.countryName],
+      ["metadata[shippingRegion]", shipping.region],
+      ["metadata[homeDelivery]", shipping.homeDelivery ? "yes" : "no"],
       ["metadata[reservationId]", reservationId],
 
-      /* SESSIONE CON SCADENZA DI 30 MINUTI */
       [
         "expires_at",
         String(Math.floor(Date.now() / 1000) + 30 * 60)
@@ -442,9 +584,7 @@ module.exports = async function handler(req, res) {
 
     /*
       Se Stripe ha già creato la sessione,
-      NON liberiamo le scorte automaticamente.
-      Evitiamo che una sessione valida possa vendere
-      prodotti le cui quantità sono state restituite.
+      non liberiamo automaticamente le scorte.
     */
     if (sql && reservationCreated && !stripeSessionCreated) {
       try {
@@ -456,10 +596,6 @@ module.exports = async function handler(req, res) {
         );
       }
     } else if (sql && !reservationCreated && reserved.length) {
-      /*
-        Se la prenotazione non è stata registrata,
-        ripristina solo le quantità effettivamente scalate.
-      */
       try {
         await restoreStock(sql, reserved);
       } catch (rollbackError) {
@@ -478,6 +614,18 @@ module.exports = async function handler(req, res) {
       message.includes("non è più disponibile")
     ) {
       return res.status(409).json({
+        error: message
+      });
+    }
+
+    if (
+      message.includes("spedizione") ||
+      message.includes("Paese") ||
+      message.includes("consegna") ||
+      message.includes("zona") ||
+      message.includes("tariffa")
+    ) {
+      return res.status(400).json({
         error: message
       });
     }
