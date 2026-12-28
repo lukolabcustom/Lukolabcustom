@@ -1,5 +1,4 @@
 
-
 "use strict";
 
 const Stripe = require("stripe");
@@ -378,7 +377,13 @@ module.exports = async function handler(req, res) {
           await markEmailSent(sql, reservationId);
         } catch (emailError) {
           console.error("Errore invio email ordine:", emailError);
-          await markEmailFailed(sql, reservationId, emailError);
+
+          try {
+            await markEmailFailed(sql, reservationId, emailError);
+          } catch (dbError) {
+            console.error("Errore registrazione email fallita:", dbError);
+          }
+
           throw emailError;
         }
 
@@ -405,7 +410,7 @@ module.exports = async function handler(req, res) {
     console.error("Errore gestione webhook:", error);
 
     return res.status(500).json({
-      error: "Errore durante la gestione dell'ordine"
+      error: error.message || String(error)
     });
   }
 };
