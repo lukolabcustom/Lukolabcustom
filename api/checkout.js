@@ -1,32 +1,10 @@
 
-const https = require("https");
-const crypto = require("crypto");
-const { list } = require("@vercel/blob");
-const { neon } = require("@neondatabase/serverless");
 
-const CURRENT_PREFIX = "catalog/current-";
-const OLD_CATALOG = "catalog/products.json";
+const { neon } = require('@neondatabase/serverless');
+const Stripe = require('stripe');
+const crypto = require('crypto');
 
-const ITALIAN_SHIPPING = {
-  north: {
-    name: "Spedizione Nord Italia",
-    amount: 500
-  },
-  center: {
-    name: "Spedizione Centro Italia",
-    amount: 600
-  },
-  south: {
-    name: "Spedizione Sud Italia",
-    amount: 700
-  },
-  islands: {
-    name: "Spedizione Sicilia e Sardegna",
-    amount: 900
-  }
-};
-
-const HOME_DELIVERY_AMOUNT = 500;
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 function getSql() {
   const url =
@@ -34,273 +12,40 @@ function getSql() {
     process.env.neon_POSTGRES_PRISMA_URL ||
     process.env.DATABASE_URL;
 
-  if (!url) {
-    throw new Error("Connessione Neon non configurata");
-  }
-
+  if (!url) throw new Error('Database non configurato');
   return neon(url);
 }
 
-async function readBlob(blob) {
-  const separator = blob.url.includes("?") ? "&" : "?";
-
-  const response = await fetch(
-    blob.url + separator + "cacheBust=" + Date.now()
-  );
-
-  if (!response.ok) {
-    throw new Error("Impossibile leggere il catalogo");
-  }
-
-  const data = await response.json();
-
-  if (!Array.isArray(data)) {
-    throw new Error("Catalogo non valido");
-  }
-
-  return data;
+function response(res, status, data) {
+  return res.status(status).json(data);
 }
 
-async function getCatalog() {
-  const current = await list({ prefix: CURRENT_PREFIX });
-
-  if (current.blobs && current.blobs.length) {
-    const blobs = [...current.blobs].sort((a, b) =>
-      a.pathname.localeCompare(b.pathname)
-    );
-
-    return readBlob(blobs[blobs.length - 1]);
-  }
-
-  const old = await list({ prefix: OLD_CATALOG });
-
-  const legacy = old.blobs &&
-    old.blobs.find(blob => blob.pathname === OLD_CATALOG);
-
-  if (legacy) return readBlob(legacy);
-
-  throw new Error("Catalogo prodotti non disponibile");
+function validCountryCode(value) {
+  return typeof value === 'string' && /^[A-Z]{2}$/.test(value);
 }
 
-function stripeRequest(data, idempotencyKey) {
-  return new Promise((resolve, reject) => {
-    const body = new URLSearchParams(data).toString();
-
-    const request = https.request({
-      hostname: "api.stripe.com",
-      path: "/v1/checkout/sessions",
-      method: "POST",
-      headers: {
-        Authorization:
-          "Basic " +
-          Buffer.from(
-            process.env.STRIPE_SECRET_KEY + ":"
-          ).toString("base64"),
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Content-Length": Buffer.byteLength(body),
-        "Idempotency-Key": idempotencyKey
-      }
-    }, response => {
-      let result = "";
-
-      response.on("data", chunk => {
-        result += chunk;
-      });
-
-      response.on("end", () => {
-        let json;
-
-        try {
-          json = JSON.parse(result);
-        } catch {
-          return reject(
-            new Error("Risposta non valida da Stripe")
-          );
-        }
-
-        if (response.statusCode >= 400) {
-          return reject(
-            new Error(json.error?.message || "Errore Stripe")
-          );
-        }
-
-        resolve(json);
-      });
-    });
-
-    request.on("error", reject);
-    request.write(body);
-    request.end();
-  });
-}
-
-/* PRENOTA LE SCORTE */
-async function reserveStock(sql, item) {
-  const rows = await sql`
-    UPDATE product_stock
-    SET quantity = quantity - ${item.quantity}
-    WHERE product_id = ${item.id}
-      AND size = ${item.size}
-      AND quantity >= ${item.quantity}
-    RETURNING product_id
-  `;
-
-  if (!rows.length) {
-    throw new Error(
-      `Disponibilità insufficiente per ${item.name}, ${
-        item.size === "ONE"
-          ? "taglia unica"
-          : "taglia " + item.size
-      }`
-    );
-  }
-}
-
-/* RIPRISTINA LE SCORTE */
-async function restoreStock(sql, reservations) {
-  for (const item of [...reservations].reverse()) {
-    await sql`
-      UPDATE product_stock
-      SET quantity = quantity + ${item.quantity}
-      WHERE product_id = ${item.id}
-        AND size = ${item.size}
-    `;
-  }
-}
-
-/* RILASCIO SICURO DELLA PRENOTAZIONE */
-async function releaseReservation(sql, reservationId) {
-  const rows = await sql`
-    UPDATE stock_reservations
-    SET status = 'released'
-    WHERE reservation_id = ${reservationId}
-      AND status = 'pending'
-    RETURNING items
-  `;
-
-  if (!rows.length) return;
-
-  let items = rows[0].items || [];
-
-  if (typeof items === "string") {
-    items = JSON.parse(items);
-  }
-
-  await restoreStock(sql, items);
-}
-
-/* VERIFICA LA DESTINAZIONE E CALCOLA LA SPEDIZIONE */
-async function getShipping(sql, body) {
-  const countryCode = String(
-    body.countryCode || ""
-  ).trim().toUpperCase();
-
-  const homeDelivery = body.homeDelivery === true;
-
-  if (
-    body.homeDelivery !== undefined &&
-    typeof body.homeDelivery !== "boolean"
-  ) {
-    throw new Error("Scelta della consegna non valida");
-  }
-
-  let shipping;
-
-  if (countryCode === "IT") {
-    const shippingZone = body.shippingZone;
-    const option = ITALIAN_SHIPPING[shippingZone];
-
-    if (!option) {
-      throw new Error("Seleziona una zona italiana valida");
-    }
-
-    shipping = {
-      countryCode: "IT",
-      countryName: "Italia",
-      region: "italy",
-      zone: shippingZone,
-      name: option.name,
-      amount: option.amount
-    };
-
-  } else {
-    if (!/^[A-Z]{2}$/.test(countryCode)) {
-      throw new Error("Seleziona un Paese di destinazione valido");
-    }
-
-    const rows = await sql`
-      SELECT
-        country_code,
-        country_name,
-        region,
-        amount_cents
-      FROM shipping_rates
-      WHERE country_code = ${countryCode}
-      LIMIT 1
-    `;
-
-    if (!rows.length) {
-      throw new Error(
-        "Non è ancora disponibile una tariffa di spedizione per questo Paese. Contattaci per un preventivo."
-      );
-    }
-
-    const rate = rows[0];
-    const amount = Number(rate.amount_cents);
-
-    if (
-      !Number.isInteger(amount) ||
-      amount < 0 ||
-      amount > 100000
-    ) {
-      throw new Error("Tariffa di spedizione non valida");
-    }
-
-    shipping = {
-      countryCode: rate.country_code,
-      countryName: rate.country_name,
-      region: rate.region,
-      zone: rate.region,
-      name: "Spedizione " + rate.country_name,
-      amount
-    };
-  }
-
-  return {
-    ...shipping,
-    homeDelivery,
-    homeDeliveryAmount: homeDelivery
-      ? HOME_DELIVERY_AMOUNT
-      : 0,
-    totalAmount:
-      shipping.amount +
-      (homeDelivery ? HOME_DELIVERY_AMOUNT : 0)
+function getShippingZoneName(zone) {
+  const names = {
+    north: 'Nord Italia',
+    center: 'Centro Italia',
+    south: 'Sud Italia',
+    islands: 'Sicilia e Sardegna'
   };
+  return names[zone] || null;
 }
 
 module.exports = async function handler(req, res) {
-  if (req.method !== "POST") {
-    res.setHeader("Allow", "POST");
-
-    return res.status(405).json({
-      error: "Metodo non consentito"
-    });
-  }
-
-  if (!process.env.STRIPE_SECRET_KEY) {
-    return res.status(500).json({
-      error: "Configurazione Stripe mancante"
-    });
+  if (req.method !== 'POST') {
+    return response(res, 405, { error: 'Metodo non consentito' });
   }
 
   let sql;
-  let reservationId;
+  let reservationId = null;
   let reservationCreated = false;
-  let stripeSessionCreated = false;
-
-  const reserved = [];
 
   try {
+    sql = getSql();
+
     const {
       items,
       shippingZone,
@@ -308,330 +53,316 @@ module.exports = async function handler(req, res) {
       homeDelivery
     } = req.body || {};
 
-    if (
-      !Array.isArray(items) ||
-      items.length === 0 ||
-      items.length > 30
-    ) {
-      return res.status(400).json({
-        error: "Carrello non valido"
-      });
+    if (!Array.isArray(items) || items.length === 0) {
+      return response(res, 400, { error: 'Carrello vuoto' });
     }
 
-    sql = getSql();
+    if (homeDelivery !== undefined && typeof homeDelivery !== 'boolean') {
+      return response(res, 400, { error: 'Opzione consegna non valida' });
+    }
 
-    /* CALCOLO SPEDIZIONE DAL DATABASE */
-    const shipping = await getShipping(sql, {
-      shippingZone,
-      countryCode,
-      homeDelivery
-    });
+    const wantsHomeDelivery = homeDelivery === true;
+    const deliveryAmount = wantsHomeDelivery ? 500 : 0;
 
-    const catalog = await getCatalog();
+    const selectedCountry = countryCode || 'IT';
 
-    const quantities = new Map();
+    if (!validCountryCode(selectedCountry)) {
+      return response(res, 400, { error: 'Paese non valido' });
+    }
 
-    /* CONTROLLA E RAGGRUPPA GLI ARTICOLI */
-    for (const item of items) {
-      const id = String(item.id || "");
-      const requestedSize =
-        item.size == null || item.size === ""
-          ? null
-          : item.size;
+    let shippingBaseAmount = 0;
+    let shippingCountryName = '';
+    let shippingLabel = '';
+    let finalShippingZone = shippingZone;
 
-      const quantity = Number(item.quantity);
+    if (selectedCountry === 'IT') {
+      const zoneName = getShippingZoneName(shippingZone);
+
+      if (!zoneName) {
+        return response(res, 400, { error: 'Seleziona una zona di spedizione valida' });
+      }
+
+      const domesticRates = {
+        north: 500,
+        center: 600,
+        south: 700,
+        islands: 900
+      };
+
+      shippingBaseAmount = domesticRates[shippingZone];
+      shippingCountryName = 'Italia';
+      shippingLabel = zoneName;
+    } else {
+      if (shippingZone !== 'international') {
+        return response(res, 400, { error: 'Zona internazionale non valida' });
+      }
+
+      finalShippingZone = 'international';
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS shipping_rates (
+          country_code VARCHAR(2) PRIMARY KEY,
+          country_name TEXT NOT NULL,
+          region TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL,
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        )
+      `;
+
+      const rates = await sql`
+        SELECT country_code, country_name, region, amount_cents
+        FROM shipping_rates
+        WHERE country_code = ${selectedCountry}
+        LIMIT 1
+      `;
+
+      if (!rates.length) {
+        return response(res, 400, {
+          error: 'Non è ancora disponibile una tariffa di spedizione per questo Paese. Contattaci per un preventivo.'
+        });
+      }
+
+      const rate = rates[0];
 
       if (
-        !id ||
+        !rate.country_name ||
+        !['europe', 'world'].includes(rate.region) ||
+        !Number.isInteger(Number(rate.amount_cents)) ||
+        Number(rate.amount_cents) < 0
+      ) {
+        return response(res, 400, {
+          error: 'La tariffa di spedizione per questo Paese non è valida.'
+        });
+      }
+
+      shippingBaseAmount = Number(rate.amount_cents);
+      shippingCountryName = rate.country_name;
+      shippingLabel = rate.country_name;
+    }
+
+    const totalShippingAmount = shippingBaseAmount + deliveryAmount;
+
+    const normalizedItems = [];
+
+    for (const item of items) {
+      const productId = String(item.id || '');
+      const quantity = Number(item.quantity);
+      const size = String(item.size || 'ONE').toUpperCase();
+
+      if (
+        !productId ||
         !Number.isInteger(quantity) ||
         quantity < 1 ||
-        quantity > 10 ||
-        (
-          requestedSize !== null &&
-          !["S", "M", "ONE"].includes(requestedSize)
-        )
+        quantity > 20 ||
+        !['S', 'M', 'ONE'].includes(size)
       ) {
-        return res.status(400).json({
-          error: "Prodotto, taglia o quantità non validi"
-        });
+        return response(res, 400, { error: 'Prodotto o quantità non validi' });
       }
 
-      const key = id + "|" + (requestedSize || "");
-      const previous = quantities.get(key);
-
-      quantities.set(key, {
-        id,
-        requestedSize,
-        quantity:
-          quantity + (previous ? previous.quantity : 0)
+      normalizedItems.push({
+        id: productId,
+        quantity,
+        size
       });
     }
 
-    const validated = [];
+    const products = await sql`
+      SELECT id, name, price
+      FROM products
+      WHERE id = ANY(${normalizedItems.map(item => item.id)})
+    `;
 
-    /* VERIFICA CATEGORIA E TAGLIA */
-    for (const requested of quantities.values()) {
-      if (requested.quantity > 10) {
-        return res.status(400).json({
-          error: "Quantità massima per riga: 10"
-        });
-      }
+    if (products.length !== new Set(normalizedItems.map(item => item.id)).size) {
+      return response(res, 400, { error: 'Uno o più prodotti non sono disponibili' });
+    }
 
-      const product = catalog.find(
-        p => p.id === requested.id
-      );
+    const productMap = new Map(
+      products.map(product => [String(product.id), product])
+    );
+
+    const stockRows = [];
+
+    for (const item of normalizedItems) {
+      const product = productMap.get(item.id);
 
       if (!product) {
-        return res.status(400).json({
-          error: "Un prodotto non è più disponibile"
-        });
+        return response(res, 400, { error: 'Prodotto non trovato' });
       }
 
-      const isClothing =
-        product.category === "Abbigliamento";
+      const price = Number(product.price);
 
-      const isHat =
-        product.category === "Cappelli";
-
-      if (!isClothing && !isHat) {
-        return res.status(400).json({
-          error: "Categoria prodotto non valida"
-        });
+      if (!Number.isFinite(price) || price <= 0) {
+        return response(res, 400, { error: 'Prezzo prodotto non valido' });
       }
 
-      let size;
-
-      if (isClothing) {
-        if (!["S", "M"].includes(requested.requestedSize)) {
-          return res.status(400).json({
-            error: `Seleziona una taglia valida per ${product.name}`
-          });
-        }
-
-        size = requested.requestedSize;
-      } else {
-        if (
-          requested.requestedSize !== null &&
-          requested.requestedSize !== "ONE"
-        ) {
-          return res.status(400).json({
-            error: `Il cappello ${product.name} è a taglia unica`
-          });
-        }
-
-        size = "ONE";
-      }
-
-      if (
-        !Number.isFinite(Number(product.price)) ||
-        Number(product.price) <= 0
-      ) {
-        throw new Error("Prezzo catalogo non valido");
-      }
-
-      validated.push({
-        id: product.id,
-        name: String(product.name),
-        price: Number(product.price),
-        size,
-        quantity: requested.quantity
+      stockRows.push({
+        productId: item.id,
+        productName: product.name,
+        price,
+        quantity: item.quantity,
+        size: item.size
       });
     }
 
-    /* CREA TABELLA PRENOTAZIONI */
     await sql`
       CREATE TABLE IF NOT EXISTS stock_reservations (
-        reservation_id TEXT PRIMARY KEY,
-        session_id TEXT,
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL DEFAULT 'reserved',
         items JSONB NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending',
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        expires_at TIMESTAMPTZ NOT NULL
       )
     `;
 
     reservationId = crypto.randomUUID();
 
-    /* PRENOTA LE SCORTE */
-    for (const item of validated) {
-      await reserveStock(sql, item);
-      reserved.push(item);
-    }
-
-    /* REGISTRA LA PRENOTAZIONE */
     await sql`
-      INSERT INTO stock_reservations
-        (reservation_id, items, status)
-      VALUES
-        (
-          ${reservationId},
-          ${JSON.stringify(reserved)},
-          'pending'
-        )
+      BEGIN
     `;
 
-    reservationCreated = true;
+    try {
+      for (const item of stockRows) {
+        const updated = await sql`
+          UPDATE product_stock
+          SET stock = stock - ${item.quantity}
+          WHERE product_id = ${item.productId}
+            AND size = ${item.size}
+            AND stock >= ${item.quantity}
+          RETURNING stock
+        `;
 
-    /* PREPARA LE RIGHE PRODOTTO PER STRIPE */
-    const params = [];
+        if (!updated.length) {
+          throw new Error(
+            `Disponibilità insufficiente per ${item.productName} (${item.size})`
+          );
+        }
+      }
 
-    validated.forEach((item, index) => {
-      const productName =
-        item.size === "ONE"
-          ? `${item.name} - Taglia unica`
-          : `${item.name} - Taglia ${item.size}`;
+      await sql`
+        INSERT INTO stock_reservations (
+          id,
+          status,
+          items,
+          expires_at
+        )
+        VALUES (
+          ${reservationId},
+          'reserved',
+          ${JSON.stringify(stockRows)},
+          NOW() + INTERVAL '30 minutes'
+        )
+      `;
 
-      params.push(
-        [`line_items[${index}][price_data][currency]`, "eur"],
-        [
-          `line_items[${index}][price_data][product_data][name]`,
-          productName
-        ],
-        [
-          `line_items[${index}][price_data][unit_amount]`,
-          String(Math.round(item.price * 100))
-        ],
-        [
-          `line_items[${index}][quantity]`,
-          String(item.quantity)
-        ]
-      );
+      await sql`
+        COMMIT
+      `;
+
+      reservationCreated = true;
+    } catch (stockError) {
+      await sql`
+        ROLLBACK
+      `;
+      throw stockError;
+    }
+
+    const lineItems = stockRows.map(item => ({
+      price_data: {
+        currency: 'eur',
+        product_data: {
+          name: `${item.productName} - ${item.size}`
+        },
+        unit_amount: Math.round(item.price * 100)
+      },
+      quantity: item.quantity
+    }));
+
+    lineItems.push({
+      price_data: {
+        currency: 'eur',
+        product_data: {
+          name: wantsHomeDelivery
+            ? `Spedizione ${shippingLabel} + consegna a domicilio`
+            : `Spedizione ${shippingLabel}`
+        },
+        unit_amount: totalShippingAmount
+      },
+      quantity: 1
     });
 
-    /* RIGA SPEDIZIONE */
-    let shippingIndex = validated.length;
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      line_items: lineItems,
 
-    params.push(
-      [`line_items[${shippingIndex}][price_data][currency]`, "eur"],
-      [
-        `line_items[${shippingIndex}][price_data][product_data][name]`,
-        shipping.name
-      ],
-      [
-        `line_items[${shippingIndex}][price_data][unit_amount]`,
-        String(shipping.amount)
-      ],
-      [`line_items[${shippingIndex}][quantity]`, "1"]
-    );
+      shipping_address_collection: {
+        allowed_countries: [selectedCountry]
+      },
 
-    /* SUPPLEMENTO CONSEGNA A DOMICILIO */
-    if (shipping.homeDelivery) {
-      shippingIndex++;
+      phone_number_collection: {
+        enabled: true
+      },
 
-      params.push(
-        [`line_items[${shippingIndex}][price_data][currency]`, "eur"],
-        [
-          `line_items[${shippingIndex}][price_data][product_data][name]`,
-          "Spedizione - Supplemento consegna a domicilio"
-        ],
-        [
-          `line_items[${shippingIndex}][price_data][unit_amount]`,
-          String(HOME_DELIVERY_AMOUNT)
-        ],
-        [`line_items[${shippingIndex}][quantity]`, "1"]
-      );
-    }
+      billing_address_collection: 'auto',
+      customer_creation: 'always',
 
-    /* CONFIGURAZIONE CHECKOUT STRIPE */
-    params.push(
-      ["mode", "payment"],
-      ["payment_method_types[0]", "card"],
+      expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
 
-      [
-        "shipping_address_collection[allowed_countries][0]",
-        shipping.countryCode
-      ],
+      metadata: {
+        reservationId,
+        shippingZone: finalShippingZone,
+        shippingCountry: selectedCountry,
+        shippingCountryName,
+        homeDelivery: String(wantsHomeDelivery),
+        shippingAmount: String(totalShippingAmount),
+        shippingBaseAmount: String(shippingBaseAmount),
+        homeDeliveryAmount: String(deliveryAmount)
+      },
 
-      ["phone_number_collection[enabled]", "true"],
-      ["billing_address_collection", "auto"],
-      ["customer_creation", "always"],
+      success_url: `${req.headers.origin || 'https://lukolabcustom.vercel.app'}/?checkout=success`,
+      cancel_url: `${req.headers.origin || 'https://lukolabcustom.vercel.app'}/?checkout=cancel`
+    });
 
-      ["metadata[shippingZone]", String(shipping.zone)],
-      ["metadata[shippingCountryCode]", shipping.countryCode],
-      ["metadata[shippingCountryName]", shipping.countryName],
-      ["metadata[shippingRegion]", shipping.region],
-      ["metadata[homeDelivery]", shipping.homeDelivery ? "yes" : "no"],
-      ["metadata[reservationId]", reservationId],
-
-      [
-        "expires_at",
-        String(Math.floor(Date.now() / 1000) + 30 * 60)
-      ],
-
-      ["success_url", "https://lukolabcustom.vercel.app/?success=1"],
-      ["cancel_url", "https://lukolabcustom.vercel.app/?cancel=1"]
-    );
-
-    /* CREA SESSIONE STRIPE */
-    const session = await stripeRequest(
-      params,
-      reservationId
-    );
-
-    stripeSessionCreated = true;
-
-    await sql`
-      UPDATE stock_reservations
-      SET session_id = ${session.id}
-      WHERE reservation_id = ${reservationId}
-    `;
-
-    return res.status(200).json({
+    return response(res, 200, {
       url: session.url
     });
 
   } catch (error) {
-    console.error("CHECKOUT ERROR:", error);
+    console.error('Checkout error:', error);
 
-    /*
-      Se Stripe ha già creato la sessione,
-      non liberiamo automaticamente le scorte.
-    */
-    if (sql && reservationCreated && !stripeSessionCreated) {
+    if (reservationCreated && reservationId && sql) {
       try {
-        await releaseReservation(sql, reservationId);
+        const reservations = await sql`
+          SELECT items, status
+          FROM stock_reservations
+          WHERE id = ${reservationId}
+          LIMIT 1
+        `;
+
+        if (reservations.length && reservations[0].status === 'reserved') {
+          const reservedItems = reservations[0].items;
+
+          for (const item of reservedItems) {
+            await sql`
+              UPDATE product_stock
+              SET stock = stock + ${item.quantity}
+              WHERE product_id = ${item.productId}
+                AND size = ${item.size}
+            `;
+          }
+
+          await sql`
+            UPDATE stock_reservations
+            SET status = 'released'
+            WHERE id = ${reservationId}
+              AND status = 'reserved'
+          `;
+        }
       } catch (rollbackError) {
-        console.error(
-          "ERRORE RIPRISTINO SCORTE:",
-          rollbackError
-        );
-      }
-    } else if (sql && !reservationCreated && reserved.length) {
-      try {
-        await restoreStock(sql, reserved);
-      } catch (rollbackError) {
-        console.error(
-          "ERRORE RIPRISTINO SCORTE:",
-          rollbackError
-        );
+        console.error('Errore ripristino stock:', rollbackError);
       }
     }
 
-    const message = error.message || "";
-
-    if (
-      message.includes("Disponibilità insufficiente") ||
-      message.includes("taglia") ||
-      message.includes("non è più disponibile")
-    ) {
-      return res.status(409).json({
-        error: message
-      });
-    }
-
-    if (
-      message.includes("spedizione") ||
-      message.includes("Paese") ||
-      message.includes("consegna") ||
-      message.includes("zona") ||
-      message.includes("tariffa")
-    ) {
-      return res.status(400).json({
-        error: message
-      });
-    }
-
-    return res.status(500).json({
-      error: "Impossibile creare il pagamento. Riprova tra poco."
+    return response(res, 500, {
+      error: error.message || 'Errore durante la creazione del checkout'
     });
   }
 };
