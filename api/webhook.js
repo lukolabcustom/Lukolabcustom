@@ -1,4 +1,5 @@
 
+
 "use strict";
 
 const Stripe = require("stripe");
@@ -44,7 +45,7 @@ function escapeHtml(value) {
 async function prepareReservationTable(sql) {
   await sql`
     ALTER TABLE stock_reservations
-    ADD COLUMN IF NOT EXISTS email_status TEXT NOT NULL DEFAULT 'pending'
+    ADD COLUMN IF NOT EXISTS email_status TEXT
   `;
 
   await sql`
@@ -60,6 +61,17 @@ async function prepareReservationTable(sql) {
   await sql`
     ALTER TABLE stock_reservations
     ADD COLUMN IF NOT EXISTS email_error TEXT
+  `;
+
+  await sql`
+    ALTER TABLE stock_reservations
+    ALTER COLUMN email_status SET DEFAULT 'pending'
+  `;
+
+  await sql`
+    UPDATE stock_reservations
+    SET email_status = 'pending'
+    WHERE email_status IS NULL
   `;
 }
 
@@ -102,7 +114,7 @@ async function completeReservation(sql, reservationId) {
 
   await sql`
     UPDATE stock_reservations
-    SET status = 'completed'
+    SET status = 'confirmed'
     WHERE reservation_id = ${reservationId}
       AND status = 'reserved'
   `;
@@ -118,9 +130,9 @@ async function completeReservation(sql, reservationId) {
     throw new Error("Prenotazione stock non trovata");
   }
 
-  if (rows[0].status !== "completed") {
+  if (!["confirmed", "completed"].includes(rows[0].status)) {
     throw new Error(
-      "Prenotazione non completata: " + rows[0].status
+      "Stato prenotazione non valido: " + rows[0].status
     );
   }
 }
@@ -133,9 +145,10 @@ async function claimOrderEmail(sql, reservationId) {
       email_attempt_at = NOW(),
       email_error = NULL
     WHERE reservation_id = ${reservationId}
-      AND status = 'completed'
+      AND status IN ('confirmed', 'completed')
       AND (
-        email_status IN ('pending', 'failed')
+        email_status IS NULL
+        OR email_status IN ('pending', 'failed')
         OR (
           email_status = 'sending'
           AND email_attempt_at < NOW() - INTERVAL '5 minutes'
