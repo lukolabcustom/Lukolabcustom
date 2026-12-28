@@ -42,10 +42,6 @@ function escapeHtml(value) {
   })[char]);
 }
 
-/*
- * Aggiunge i campi per la gestione delle email.
- * Le colonne esistenti non vengono cancellate.
- */
 async function prepareReservationTable(sql) {
   await sql`
     ALTER TABLE stock_reservations
@@ -69,9 +65,8 @@ async function prepareReservationTable(sql) {
 }
 
 /*
- * Rilascia lo stock con un'unica operazione atomica.
- * Soltanto il primo webhook che trova la prenotazione
- * nello stato "reserved" può restituire le quantità.
+ * RIPRISTINO SCORTE
+ * La tabella product_stock utilizza quantity.
  */
 async function releaseReservation(sql, reservationId) {
   if (!reservationId) return false;
@@ -86,7 +81,7 @@ async function releaseReservation(sql, reservationId) {
     ),
     restored AS (
       UPDATE product_stock AS ps
-      SET stock = ps.stock + item.quantity
+      SET quantity = ps.quantity + item.quantity
       FROM reservation,
       LATERAL jsonb_to_recordset(reservation.items)
         AS item(
@@ -105,10 +100,6 @@ async function releaseReservation(sql, reservationId) {
   return Number(rows[0]?.restored_count || 0) > 0;
 }
 
-/*
- * Segna la prenotazione come completata.
- * Se è già completata, non la modifica.
- */
 async function completeReservation(sql, reservationId) {
   if (!reservationId) {
     throw new Error("ID prenotazione mancante");
@@ -141,14 +132,6 @@ async function completeReservation(sql, reservationId) {
   return true;
 }
 
-/*
- * Prenota l'invio dell'email.
- * Impedisce a due webhook contemporanei di inviare
- * la stessa email.
- *
- * Se un precedente tentativo è rimasto bloccato
- * nello stato "sending", dopo 5 minuti può essere ripreso.
- */
 async function claimOrderEmail(sql, reservationId) {
   const rows = await sql`
     UPDATE stock_reservations
@@ -184,7 +167,9 @@ async function markEmailSent(sql, reservationId) {
 }
 
 async function markEmailFailed(sql, reservationId, error) {
-  const message = String(error?.message || error || "Errore email").slice(0, 1000);
+  const message = String(
+    error?.message || error || "Errore email"
+  ).slice(0, 1000);
 
   await sql`
     UPDATE stock_reservations
@@ -207,10 +192,6 @@ async function buildOrder(session) {
     item => !String(item.description || "").startsWith("Spedizione ")
   );
 
-  const shipping = lineItems.data.filter(
-    item => String(item.description || "").startsWith("Spedizione ")
-  );
-
   const address =
     session.shipping_details?.address ||
     session.customer_details?.address ||
@@ -218,27 +199,18 @@ async function buildOrder(session) {
 
   const metadata = session.metadata || {};
 
-  const shippingCountryName =
-    metadata.shippingCountryName ||
-    address.country ||
-    "Non specificato";
-
-  const homeDelivery = metadata.homeDelivery === "true";
-
-  const shippingAmount = Number(metadata.shippingAmount || 0);
-  const shippingBaseAmount = Number(metadata.shippingBaseAmount || 0);
-  const homeDeliveryAmount = Number(metadata.homeDeliveryAmount || 0);
-
   return {
     session,
     products,
-    shipping,
     address,
-    shippingCountryName,
-    homeDelivery,
-    shippingAmount,
-    shippingBaseAmount,
-    homeDeliveryAmount
+    shippingCountryName:
+      metadata.shippingCountryName ||
+      address.country ||
+      "Non specificato",
+    homeDelivery: metadata.homeDelivery === "true",
+    shippingAmount: Number(metadata.shippingAmount || 0),
+    shippingBaseAmount: Number(metadata.shippingBaseAmount || 0),
+    homeDeliveryAmount: Number(metadata.homeDeliveryAmount || 0)
   };
 }
 
@@ -267,9 +239,6 @@ async function sendOrderEmail(order) {
   } = order;
 
   const customer = session.customer_details || {};
-  const customerName = customer.name || "Cliente";
-  const customerEmail = customer.email || "Non disponibile";
-  const phone = customer.phone || "Non disponibile";
 
   const productRows = products.map(item => `
     <tr>
@@ -298,20 +267,6 @@ async function sendOrderEmail(order) {
     ? addressParts.map(escapeHtml).join(", ")
     : "Indirizzo non disponibile";
 
-  const shippingDetails = `
-    <p><strong>Paese:</strong> ${escapeHtml(shippingCountryName)}</p>
-    <p><strong>Spedizione:</strong> ${euro(shippingBaseAmount)}</p>
-    <p><strong>Consegna a domicilio:</strong> ${
-      homeDelivery ? "Sì" : "No"
-    }</p>
-    ${
-      homeDelivery
-        ? `<p><strong>Supplemento domicilio:</strong> ${euro(homeDeliveryAmount)}</p>`
-        : ""
-    }
-    <p><strong>Totale spedizione:</strong> ${euro(shippingAmount)}</p>
-  `;
-
   const html = `
     <div style="font-family:Arial,sans-serif;color:#222;max-width:700px;margin:auto;">
       <h1 style="color:#244b36;">Nuovo ordine Luko Lab Custom</h1>
@@ -319,9 +274,9 @@ async function sendOrderEmail(order) {
       <p>È stato completato un pagamento.</p>
 
       <h2>Cliente</h2>
-      <p><strong>Nome:</strong> ${escapeHtml(customerName)}</p>
-      <p><strong>Email:</strong> ${escapeHtml(customerEmail)}</p>
-      <p><strong>Telefono:</strong> ${escapeHtml(phone)}</p>
+      <p><strong>Nome:</strong> ${escapeHtml(customer.name || "Non disponibile")}</p>
+      <p><strong>Email:</strong> ${escapeHtml(customer.email || "Non disponibile")}</p>
+      <p><strong>Telefono:</strong> ${escapeHtml(customer.phone || "Non disponibile")}</p>
 
       <h2>Indirizzo di spedizione</h2>
       <p>${fullAddress}</p>
@@ -344,7 +299,15 @@ async function sendOrderEmail(order) {
       </table>
 
       <h2>Spedizione</h2>
-      ${shippingDetails}
+      <p><strong>Paese:</strong> ${escapeHtml(shippingCountryName)}</p>
+      <p><strong>Spedizione:</strong> ${euro(shippingBaseAmount)}</p>
+      <p><strong>Consegna a domicilio:</strong> ${homeDelivery ? "Sì" : "No"}</p>
+      ${
+        homeDelivery
+          ? `<p><strong>Supplemento domicilio:</strong> ${euro(homeDeliveryAmount)}</p>`
+          : ""
+      }
+      <p><strong>Totale spedizione:</strong> ${euro(shippingAmount)}</p>
 
       <h2>Pagamento</h2>
       <p><strong>Stato:</strong> Pagamento completato</p>
@@ -364,7 +327,9 @@ async function sendOrderEmail(order) {
   });
 
   if (result.error) {
-    throw new Error(result.error.message || "Invio email non riuscito");
+    throw new Error(
+      result.error.message || "Invio email non riuscito"
+    );
   }
 }
 
@@ -397,10 +362,8 @@ module.exports = async function handler(req, res) {
     return res.status(400).send(`Webhook Error: ${error.message}`);
   }
 
-  let sql;
-
   try {
-    sql = getSql();
+    const sql = getSql();
 
     await prepareReservationTable(sql);
 
