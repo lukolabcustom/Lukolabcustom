@@ -1,255 +1,106 @@
 
-const { neon } = require("@neondatabase/serverless");
-const crypto = require("crypto");
 
-function getSql() {
-  const url =
-    process.env.neon_POSTGRES_URL ||
-    process.env.neon_POSTGRES_PRISMA_URL ||
-    process.env.DATABASE_URL;
+"use strict";
 
-  if (!url) {
-    throw new Error("Connessione Neon non configurata");
-  }
+// Tariffe internazionali automatiche Luko Lab Custom.
+// Importi espressi in centesimi: Europa 15 €, resto del mondo 28 €.
 
-  return neon(url);
-}
+const EUROPE_RATE = 1500;
+const WORLD_RATE = 2800;
 
-function createToken() {
-  if (!process.env.ADMIN_PASSWORD) return null;
+// Codici ISO 3166-1 alpha-2 dei Paesi e territori.
+// L'Italia è gestita separatamente dal checkout.
+const COUNTRY_CODES = `
+AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ
+BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ
+CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ
+DE DJ DK DM DO DZ
+EC EE EG EH ER ES ET
+FI FJ FK FM FO FR
+GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY
+HK HM HN HR HT HU
+ID IE IL IM IN IO IQ IR IS IT JE JM JO JP
+KE KG KH KI KM KN KP KR KW KY KZ
+LA LB LC LI LK LR LS LT LU LV LY
+MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ
+NA NC NE NF NG NI NL NO NP NR NU NZ
+OM
+PA PE PF PG PH PK PL PM PN PR PS PT PW PY
+QA
+RE RO RS RU RW
+SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ
+TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ
+UA UG UM US UY UZ
+VA VC VE VG VI VN VU
+WF WS
+YE YT
+ZA ZM ZW
+`.trim().split(/\s+/).filter(code => code !== "IT");
 
-  return crypto
-    .createHmac("sha256", process.env.ADMIN_PASSWORD)
-    .update("luko-lab-admin-session")
-    .digest("hex");
-}
+const EUROPE_CODES = new Set(`
+AD AL AT AX BA BE BG BY CH CY CZ DE DK EE ES FI FO FR
+GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME
+MK MT NL NO PL PT RO RS SE SI SJ SK SM UA VA XK
+`.trim().split(/\s+/));
 
-function isAdmin(req) {
-  const cookie = req.headers.cookie || "";
-  const match = cookie.match(/(?:^|;\s*)luko_admin=([^;]+)/);
+function getCountryName(code, displayNames) {
+  const name = displayNames.of(code);
 
-  if (!match) return false;
+  if (!name || name === code) return null;
 
-  const expected = createToken();
-
-  if (!expected) return false;
-
-  const received = match[1];
-
-  if (
-    typeof received !== "string" ||
-    received.length !== expected.length
-  ) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(
-    Buffer.from(received),
-    Buffer.from(expected)
-  );
-}
-
-async function ensureTable(sql) {
-  await sql`
-    CREATE TABLE IF NOT EXISTS shipping_rates (
-      country_code TEXT PRIMARY KEY,
-      country_name TEXT NOT NULL,
-      region TEXT NOT NULL,
-      amount_cents INTEGER NOT NULL,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      CONSTRAINT shipping_rates_region_check
-        CHECK (region IN ('europe', 'world')),
-      CONSTRAINT shipping_rates_amount_check
-        CHECK (amount_cents >= 0 AND amount_cents <= 100000)
-    )
-  `;
-}
-
-function cleanCountryCode(value) {
-  if (typeof value !== "string") return "";
-
-  return value.trim().toUpperCase();
-}
-
-function cleanCountryName(value) {
-  if (typeof value !== "string") return "";
-
-  return value.trim().slice(0, 100);
-}
-
-function validAmount(value) {
-  return (
-    Number.isInteger(value) &&
-    value >= 0 &&
-    value <= 100000
-  );
+  return name;
 }
 
 module.exports = async function handler(req, res) {
-  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
+  res.setHeader("Access-Control-Allow-Methods", "GET");
 
-  try {
-    const sql = getSql();
-
-    await ensureTable(sql);
-
-    // GET: legge le tariffe.
-    // La lettura è pubblica per permettere al checkout
-    // di mostrare il prezzo corretto al cliente.
-    if (req.method === "GET") {
-      const rows = await sql`
-        SELECT
-          country_code,
-          country_name,
-          region,
-          amount_cents,
-          updated_at
-        FROM shipping_rates
-        ORDER BY country_name ASC
-      `;
-
-      return res.status(200).json({
-        rates: rows.map(row => ({
-          countryCode: row.country_code,
-          countryName: row.country_name,
-          region: row.region,
-          amountCents: Number(row.amount_cents),
-          updatedAt: row.updated_at
-        }))
-      });
-    }
-
-    // Da qui in avanti sono consentite solo
-    // operazioni riservate all'amministratore.
-    if (!isAdmin(req)) {
-      return res.status(401).json({
-        error: "Non autorizzato"
-      });
-    }
-
-    // POST: aggiunge o aggiorna una tariffa.
-    if (req.method === "POST") {
-      const body = req.body || {};
-
-      const countryCode = cleanCountryCode(body.countryCode);
-      const countryName = cleanCountryName(body.countryName);
-      const region = body.region;
-      const amountCents = body.amountCents;
-
-      if (!/^[A-Z]{2}$/.test(countryCode)) {
-        return res.status(400).json({
-          error: "Codice Paese non valido"
-        });
-      }
-
-      if (!countryName) {
-        return res.status(400).json({
-          error: "Nome del Paese obbligatorio"
-        });
-      }
-
-      if (!["europe", "world"].includes(region)) {
-        return res.status(400).json({
-          error: "Regione non valida"
-        });
-      }
-
-      if (!validAmount(amountCents)) {
-        return res.status(400).json({
-          error: "Prezzo non valido. Usa un importo in centesimi."
-        });
-      }
-
-      if (countryCode === "IT") {
-        return res.status(400).json({
-          error: "La tariffa italiana è già gestita dal sito."
-        });
-      }
-
-      const rows = await sql`
-        INSERT INTO shipping_rates (
-          country_code,
-          country_name,
-          region,
-          amount_cents,
-          updated_at
-        )
-        VALUES (
-          ${countryCode},
-          ${countryName},
-          ${region},
-          ${amountCents},
-          NOW()
-        )
-        ON CONFLICT (country_code)
-        DO UPDATE SET
-          country_name = EXCLUDED.country_name,
-          region = EXCLUDED.region,
-          amount_cents = EXCLUDED.amount_cents,
-          updated_at = NOW()
-        RETURNING
-          country_code,
-          country_name,
-          region,
-          amount_cents,
-          updated_at
-      `;
-
-      const row = rows[0];
-
-      return res.status(200).json({
-        ok: true,
-        rate: {
-          countryCode: row.country_code,
-          countryName: row.country_name,
-          region: row.region,
-          amountCents: Number(row.amount_cents),
-          updatedAt: row.updated_at
-        }
-      });
-    }
-
-    // DELETE: elimina una tariffa.
-    if (req.method === "DELETE") {
-      const countryCode = cleanCountryCode(
-        (req.body || {}).countryCode
-      );
-
-      if (!/^[A-Z]{2}$/.test(countryCode)) {
-        return res.status(400).json({
-          error: "Codice Paese non valido"
-        });
-      }
-
-      const rows = await sql`
-        DELETE FROM shipping_rates
-        WHERE country_code = ${countryCode}
-        RETURNING country_code
-      `;
-
-      if (!rows.length) {
-        return res.status(404).json({
-          error: "Tariffa non trovata"
-        });
-      }
-
-      return res.status(200).json({
-        ok: true,
-        message: "Tariffa eliminata"
-      });
-    }
-
-    res.setHeader("Allow", "GET, POST, DELETE");
-
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
     return res.status(405).json({
       error: "Metodo non consentito"
+    });
+  }
+
+  try {
+    const displayNames = new Intl.DisplayNames(["it"], {
+      type: "region"
+    });
+
+    const rates = COUNTRY_CODES
+      .map(code => {
+        const countryName = getCountryName(code, displayNames);
+
+        if (!countryName) return null;
+
+        const isEurope = EUROPE_CODES.has(code);
+
+        return {
+          country_code: code,
+          country_name: countryName,
+          region: isEurope ? "europe" : "world",
+          amount_cents: isEurope ? EUROPE_RATE : WORLD_RATE
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) =>
+        a.country_name.localeCompare(b.country_name, "it")
+      );
+
+    return res.status(200).json({
+      rates,
+      pricing: {
+        europe: EUROPE_RATE,
+        world: WORLD_RATE,
+        currency: "EUR"
+      }
     });
 
   } catch (error) {
     console.error("SHIPPING RATES ERROR:", error);
 
     return res.status(500).json({
-      error: "Errore durante la gestione delle tariffe"
+      error: "Errore durante il caricamento delle tariffe"
     });
   }
 };
