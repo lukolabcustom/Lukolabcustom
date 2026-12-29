@@ -2,31 +2,11 @@
 
 
 
-const { put, list, del } = require("@vercel/blob");
+
+"use strict";
+
 const crypto = require("crypto");
 const { neon } = require("@neondatabase/serverless");
-
-const CURRENT_PREFIX = "catalog/current-";
-const OLD_CATALOG = "catalog/products.json";
-
-const defaultProducts = Array.from({ length: 14 }, (_, index) => {
-  const number = String(index + 1).padStart(2, "0");
-
-  return {
-    id: "cap-" + number,
-    name: "Cappello Luko Lab " + number,
-    price: 35,
-    category: "Cappelli",
-    image: null,
-    images: [],
-    material: "",
-    description: "",
-    inspiration: "",
-    workmanship: "",
-    fit: "",
-    care: ""
-  };
-});
 
 function getSql() {
   const url =
@@ -49,82 +29,31 @@ function createToken() {
 }
 
 function isAdmin(req) {
-  const cookie = req.headers.cookie || "";
-  const match = cookie.match(/(?:^|;\s*)luko_admin=([^;]+)/);
-
-  if (!match || !process.env.ADMIN_PASSWORD) return false;
-
-  return match[1] === createToken();
-}
-
-async function readBlob(blob) {
-  const separator = blob.url.includes("?") ? "&" : "?";
-
-  const response = await fetch(
-    blob.url + separator + "cacheBust=" + Date.now()
+  const match = (req.headers.cookie || "").match(
+    /(?:^|;\s*)luko_admin=([^;]+)/
   );
 
-  if (!response.ok) {
-    throw new Error("Impossibile leggere il catalogo");
-  }
-
-  const data = await response.json();
-
-  if (!Array.isArray(data)) {
-    throw new Error("Catalogo non valido");
-  }
-
-  return data;
+  return !!(
+    match &&
+    process.env.ADMIN_PASSWORD &&
+    match[1] === createToken()
+  );
 }
 
-async function getCatalog() {
-  const current = await list({ prefix: CURRENT_PREFIX });
-
-  if (current.blobs && current.blobs.length > 0) {
-    const blobs = [...current.blobs].sort((a, b) =>
-      a.pathname.localeCompare(b.pathname)
-    );
-
-    return readBlob(blobs[blobs.length - 1]);
-  }
-
-  const old = await list({ prefix: OLD_CATALOG });
-  const exactOld =
-    old.blobs &&
-    old.blobs.find(blob => blob.pathname === OLD_CATALOG);
-
-  if (exactOld) return readBlob(exactOld);
-
-  return defaultProducts;
-}
-
-async function saveCatalog(products) {
-  const timestamp = Date.now().toString().padStart(15, "0");
-  const random = crypto.randomBytes(4).toString("hex");
-
-  const pathname =
-    CURRENT_PREFIX + timestamp + "-" + random + ".json";
-
-  await put(pathname, JSON.stringify(products), {
-    access: "public",
-    addRandomSuffix: false,
-    contentType: "application/json"
-  });
-
-  return pathname;
-}
-
-/* VALIDAZIONE SCORTE */
-function validQuantity(quantity) {
+function validQuantity(value) {
   return (
-    Number.isInteger(quantity) &&
-    quantity >= 0 &&
-    quantity <= 100000
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 100000
   );
 }
 
 function validStock(category, stock) {
-  if (!stock || typeof stock !== "object" || Array.isArray(stock)) {
+  if (
+    !stock ||
+    typeof stock !== "object" ||
+    Array.isArray(stock)
+  ) {
     return false;
   }
 
@@ -142,29 +71,6 @@ function validStock(category, stock) {
   return false;
 }
 
-/* LEGGE LE SCORTE DA NEON */
-async function getStockMap() {
-  const sql = getSql();
-
-  const rows = await sql`
-    SELECT product_id, size, quantity
-    FROM product_stock
-  `;
-
-  const result = {};
-
-  for (const row of rows) {
-    if (!result[row.product_id]) {
-      result[row.product_id] = {};
-    }
-
-    result[row.product_id][row.size] = Number(row.quantity);
-  }
-
-  return result;
-}
-
-/* SALVA LE SCORTE */
 async function saveStock(sql, productId, category, stock) {
   if (category === "Cappelli") {
     await sql`
@@ -173,41 +79,25 @@ async function saveStock(sql, productId, category, stock) {
       ON CONFLICT (product_id, size)
       DO UPDATE SET quantity = EXCLUDED.quantity
     `;
-
-    return;
+  } else {
+    await sql`
+      INSERT INTO product_stock (product_id, size, quantity)
+      VALUES
+        (${productId}, 'S', ${stock.S}),
+        (${productId}, 'M', ${stock.M})
+      ON CONFLICT (product_id, size)
+      DO UPDATE SET quantity = EXCLUDED.quantity
+    `;
   }
-
-  await sql`
-    INSERT INTO product_stock (product_id, size, quantity)
-    VALUES
-      (${productId}, 'S', ${stock.S}),
-      (${productId}, 'M', ${stock.M})
-    ON CONFLICT (product_id, size)
-    DO UPDATE SET quantity = EXCLUDED.quantity
-  `;
 }
 
-/* NORMALIZZA LE FOTO DEI PRODOTTI */
-function getProductImages(product) {
-  const images = Array.isArray(product.images)
-    ? product.images.filter(url => typeof url === "string" && url.trim())
-    : [];
-
-  if (images.length > 0) {
-    return [...new Set(images)];
-  }
-
-  return product.image ? [product.image] : [];
-}
-
-/* PULISCE I NUOVI DETTAGLI PRODOTTO */
 function cleanText(value, maxLength) {
-  if (typeof value !== "string") return "";
-
-  return value.trim().slice(0, maxLength);
+  return typeof value === "string"
+    ? value.trim().slice(0, maxLength)
+    : "";
 }
 
-function getProductDetails(data) {
+function detailsFrom(data) {
   return {
     material: cleanText(data.material, 500),
     description: cleanText(data.description, 3000),
@@ -218,152 +108,254 @@ function getProductDetails(data) {
   };
 }
 
-/* GESTIONE API */
+function normalizeProduct(row, stockMap) {
+  const details =
+    row.details && typeof row.details === "object"
+      ? row.details
+      : {};
+
+  const images = Array.isArray(row.images)
+    ? row.images.filter(
+        value =>
+          typeof value === "string" &&
+          value.trim()
+      )
+    : [];
+
+  const finalImages = images.length
+    ? images
+    : row.image
+      ? [row.image]
+      : [];
+
+  const stock = stockMap[row.id] || {};
+
+  return {
+    id: row.id,
+    name: row.name,
+    price: Number(row.price),
+    category: row.category,
+    image: finalImages[0] || null,
+    images: finalImages,
+    description:
+      row.description ||
+      details.description ||
+      "",
+    material: details.material || "",
+    inspiration: details.inspiration || "",
+    workmanship: details.workmanship || "",
+    fit: details.fit || "",
+    care: details.care || "",
+    createdAt: row.created_at || null,
+
+    stock:
+      row.category === "Abbigliamento"
+        ? {
+            S: Number(stock.S || 0),
+            M: Number(stock.M || 0)
+          }
+        : {
+            ONE: Number(stock.ONE || 0)
+          }
+  };
+}
+
+async function getProducts(sql) {
+  const rows = await sql`
+    SELECT
+      id,
+      name,
+      price,
+      category,
+      image,
+      images,
+      description,
+      details,
+      created_at
+    FROM products
+    ORDER BY created_at DESC NULLS LAST
+  `;
+
+  const stockRows = await sql`
+    SELECT product_id, size, quantity
+    FROM product_stock
+  `;
+
+  const stockMap = {};
+
+  for (const row of stockRows) {
+    if (!stockMap[row.product_id]) {
+      stockMap[row.product_id] = {};
+    }
+
+    stockMap[row.product_id][row.size] =
+      Number(row.quantity);
+  }
+
+  return rows.map(row =>
+    normalizeProduct(row, stockMap)
+  );
+}
+
 module.exports = async function handler(req, res) {
   try {
+    const sql = getSql();
 
-    /* GET: ELENCO PRODOTTI */
+    // GET: elenco prodotti pubblico
     if (req.method === "GET") {
-      const products = await getCatalog();
-      const stockMap = await getStockMap();
-
-      const enrichedProducts = products.map(product => {
-        const storedStock = stockMap[product.id] || {};
-        const images = getProductImages(product);
-
-        const stock = product.category === "Abbigliamento"
-          ? {
-              S: Number(storedStock.S || 0),
-              M: Number(storedStock.M || 0)
-            }
-          : {
-              ONE: Number(storedStock.ONE || 0)
-            };
-
-        return {
-          ...product,
-          ...getProductDetails(product),
-          image: images[0] || null,
-          images,
-          stock
-        };
-      });
+      const products = await getProducts(sql);
 
       res.setHeader("Cache-Control", "no-store");
 
       return res.status(200).json({
-        products: enrichedProducts
+        products
       });
     }
 
-    /* AUTORIZZAZIONE */
+    // Da qui in avanti serve autenticazione admin
     if (!isAdmin(req)) {
       return res.status(401).json({
         error: "Non autorizzato"
       });
     }
 
-    /* POST: AGGIUNGI PRODOTTO */
+    // POST: aggiunta prodotto
     if (req.method === "POST") {
-      const {
-        name,
-        price,
-        category,
-        image,
-        images,
-        stock
-      } = req.body || {};
+      const body = req.body || {};
 
-      const cleanImages = Array.isArray(images)
-        ? [...new Set(
-            images.filter(
-              url => typeof url === "string" && url.trim()
+      const name =
+        typeof body.name === "string"
+          ? body.name.trim()
+          : "";
+
+      const price = Number(body.price);
+      const category = body.category;
+
+      const images = Array.isArray(body.images)
+        ? [
+            ...new Set(
+              body.images.filter(
+                value =>
+                  typeof value === "string" &&
+                  value.trim()
+              )
             )
-          )]
-        : [];
+          ]
+        : (
+            typeof body.image === "string" &&
+            body.image.trim()
+              ? [body.image]
+              : []
+          );
 
-      const finalImages = cleanImages.length
-        ? cleanImages
-        : (typeof image === "string" && image.trim() ? [image] : []);
-
-      if (!name || typeof name !== "string" || !name.trim() || finalImages.length === 0) {
+      if (!name || !images.length) {
         return res.status(400).json({
-          error: "Nome e almeno una foto sono obbligatori"
+          error:
+            "Nome e almeno una foto sono obbligatori"
         });
       }
 
-      if (finalImages.length > 10) {
+      if (images.length > 10) {
         return res.status(400).json({
-          error: "Puoi inserire al massimo 10 fotografie"
+          error:
+            "Puoi inserire al massimo 10 fotografie"
         });
       }
 
-      if (!finalImages.every(url => {
-        try {
-          const parsed = new URL(url);
-          return parsed.protocol === "https:";
-        } catch {
-          return false;
-        }
-      })) {
+      if (
+        !images.every(value => {
+          try {
+            return new URL(value).protocol === "https:";
+          } catch {
+            return false;
+          }
+        })
+      ) {
         return res.status(400).json({
-          error: "Indirizzo di una fotografia non valido"
+          error:
+            "Indirizzo di una fotografia non valido"
         });
       }
 
-      const numericPrice = Number(price);
-
-      if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      if (
+        !Number.isFinite(price) ||
+        price <= 0
+      ) {
         return res.status(400).json({
           error: "Prezzo non valido"
         });
       }
 
       if (
-        category !== "Cappelli" &&
-        category !== "Abbigliamento"
+        !["Cappelli", "Abbigliamento"].includes(
+          category
+        )
       ) {
         return res.status(400).json({
           error: "Categoria non valida"
         });
       }
 
-      if (!validStock(category, stock)) {
+      if (!validStock(category, body.stock)) {
         return res.status(400).json({
-          error: category === "Cappelli"
-            ? "Inserisci una quantità intera valida per il cappello"
-            : "Inserisci quantità intere valide per S e M"
+          error:
+            "Quantità di magazzino non valida"
         });
       }
 
-      const products = await getCatalog();
-      const sql = getSql();
+      const id =
+        "product-" +
+        Date.now() +
+        "-" +
+        crypto.randomBytes(4).toString("hex");
+
+      const details = detailsFrom(body);
 
       const product = {
-        id:
-          "product-" +
-          Date.now() +
-          "-" +
-          crypto.randomBytes(4).toString("hex"),
-        name: name.trim(),
-        price: Math.round(numericPrice * 100) / 100,
+        id,
+        name,
+        price: Math.round(price * 100) / 100,
         category,
-        image: finalImages[0],
-        images: finalImages,
-        ...getProductDetails(req.body || {}),
-        createdAt: new Date().toISOString()
+        image: images[0],
+        images,
+        description: details.description,
+        details
       };
 
-      /* SALVA LE SCORTE PRIMA DI PUBBLICARE */
-      await saveStock(sql, product.id, category, stock);
+      await sql`
+        INSERT INTO products (
+          id,
+          name,
+          price,
+          category,
+          image,
+          images,
+          description,
+          details
+        )
+        VALUES (
+          ${id},
+          ${name},
+          ${product.price},
+          ${category},
+          ${images[0]},
+          ${JSON.stringify(images)}::jsonb,
+          ${details.description},
+          ${JSON.stringify(details)}::jsonb
+        )
+      `;
 
       try {
-        products.push(product);
-        await saveCatalog(products);
+        await saveStock(
+          sql,
+          id,
+          category,
+          body.stock
+        );
       } catch (error) {
         await sql`
-          DELETE FROM product_stock
-          WHERE product_id = ${product.id}
+          DELETE FROM products
+          WHERE id = ${id}
         `;
 
         throw error;
@@ -373,12 +365,12 @@ module.exports = async function handler(req, res) {
         ok: true,
         product: {
           ...product,
-          stock
+          stock: body.stock
         }
       });
     }
 
-    /* PATCH: MODIFICA LE SCORTE DI UN PRODOTTO ESISTENTE */
+    // PATCH: modifica scorte
     if (req.method === "PATCH") {
       const { id, stock } = req.body || {};
 
@@ -388,26 +380,32 @@ module.exports = async function handler(req, res) {
         });
       }
 
-      const products = await getCatalog();
-      const product = products.find(item => item.id === id);
+      const rows = await sql`
+        SELECT id, category
+        FROM products
+        WHERE id = ${id}
+        LIMIT 1
+      `;
 
-      if (!product) {
+      if (!rows.length) {
         return res.status(404).json({
           error: "Prodotto non trovato"
         });
       }
 
-      if (!validStock(product.category, stock)) {
+      if (!validStock(rows[0].category, stock)) {
         return res.status(400).json({
-          error: product.category === "Cappelli"
-            ? "Quantità non valida per il cappello"
-            : "Quantità non valide per le taglie S e M"
+          error:
+            "Quantità di magazzino non valida"
         });
       }
 
-      const sql = getSql();
-
-      await saveStock(sql, id, product.category, stock);
+      await saveStock(
+        sql,
+        id,
+        rows[0].category,
+        stock
+      );
 
       return res.status(200).json({
         ok: true,
@@ -416,7 +414,7 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    /* DELETE: ELIMINA PRODOTTO */
+    // DELETE: eliminazione prodotto
     if (req.method === "DELETE") {
       const { id } = req.body || {};
 
@@ -426,47 +424,39 @@ module.exports = async function handler(req, res) {
         });
       }
 
-      const products = await getCatalog();
-      const product = products.find(item => item.id === id);
+      const rows = await sql`
+        SELECT id
+        FROM products
+        WHERE id = ${id}
+        LIMIT 1
+      `;
 
-      if (!product) {
+      if (!rows.length) {
         return res.status(404).json({
           error: "Prodotto non trovato"
         });
       }
 
-      const updatedProducts = products.filter(
-        item => item.id !== id
-      );
-
-      await saveCatalog(updatedProducts);
-
-      const sql = getSql();
-
       await sql`
         DELETE FROM product_stock
-        WHERE product_id = ${id}
+        WHERE product_id::text = ${id}
       `;
 
-      /* ELIMINA TUTTE LE FOTO */
-      const images = getProductImages(product);
-
-      for (const imageUrl of images) {
-        try {
-          await del(imageUrl);
-        } catch (imageError) {
-          console.error(
-            "ERRORE ELIMINAZIONE FOTO:",
-            imageError
-          );
-        }
-      }
+      await sql`
+        DELETE FROM products
+        WHERE id = ${id}
+      `;
 
       return res.status(200).json({
         ok: true,
         message: "Prodotto eliminato"
       });
     }
+
+    res.setHeader(
+      "Allow",
+      "GET, POST, PATCH, DELETE"
+    );
 
     return res.status(405).json({
       error: "Metodo non consentito"
@@ -476,7 +466,9 @@ module.exports = async function handler(req, res) {
     console.error("CATALOG ERROR:", error);
 
     return res.status(500).json({
-      error: "Errore durante la gestione del catalogo"
+      error:
+        error.message ||
+        "Errore durante la gestione del catalogo"
     });
   }
 };
