@@ -1,12 +1,10 @@
 
+
 "use strict";
 
 const Stripe = require("stripe");
 const { neon } = require("@neondatabase/serverless");
 const { Resend } = require("resend");
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-const resend = new Resend(process.env.RESEND_API_KEY);
 
 function getSql() {
   const url =
@@ -23,6 +21,16 @@ function getHeader(req, name) {
     header => header.toLowerCase() === name.toLowerCase()
   );
   return key ? req.headers[key] : undefined;
+}
+
+async function getRawBody(req) {
+  const chunks = [];
+
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+
+  return Buffer.concat(chunks);
 }
 
 function euro(amount) {
@@ -185,7 +193,7 @@ async function markEmailFailed(sql, reservationId, error) {
   `;
 }
 
-async function buildOrder(session) {
+async function buildOrder(stripe, session) {
   const lineItems = await stripe.checkout.sessions.listLineItems(
     session.id,
     { limit: 100 }
@@ -229,6 +237,8 @@ async function sendOrderEmail(order) {
   if (!process.env.RESEND_FROM_EMAIL) {
     throw new Error("RESEND_FROM_EMAIL non configurata");
   }
+
+  const resend = new Resend(process.env.RESEND_API_KEY);
 
   const {
     session,
@@ -326,13 +336,17 @@ async function sendOrderEmail(order) {
   }
 }
 
-module.exports = async function handler(req, res) {
+async function handleWebhook(req, res) {
   if (req.method !== "POST") {
     return res.status(405).send("Metodo non consentito");
   }
 
+  if (!process.env.STRIPE_SECRET_KEY) {
+    return res.status(500).send("STRIPE_SECRET_KEY non configurata");
+  }
+
   if (!process.env.STRIPE_WEBHOOK_SECRET) {
-    return res.status(500).send("Webhook non configurato");
+    return res.status(500).send("STRIPE_WEBHOOK_SECRET non configurata");
   }
 
   const signature = getHeader(req, "stripe-signature");
@@ -341,17 +355,24 @@ module.exports = async function handler(req, res) {
     return res.status(400).send("Firma Stripe mancante");
   }
 
+  let stripe;
   let event;
 
   try {
+    stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+
+    const rawBody = await getRawBody(req);
+
     event = stripe.webhooks.constructEvent(
-      req.body,
+      rawBody,
       signature,
       process.env.STRIPE_WEBHOOK_SECRET
     );
   } catch (error) {
-    console.error("Firma webhook non valida:", error.message);
-    return res.status(400).send(`Webhook Error: ${error.message}`);
+    console.error("Errore lettura/verifica webhook:", error);
+    return res.status(400).send(
+      `Webhook Error: ${error.message || "Richiesta non valida"}`
+    );
   }
 
   try {
@@ -372,7 +393,7 @@ module.exports = async function handler(req, res) {
         if (!claimed) break;
 
         try {
-          const order = await buildOrder(session);
+          const order = await buildOrder(stripe, session);
           await sendOrderEmail(order);
           await markEmailSent(sql, reservationId);
         } catch (emailError) {
@@ -393,6 +414,7 @@ module.exports = async function handler(req, res) {
       case "checkout.session.expired":
       case "checkout.session.async_payment_failed": {
         const session = event.data.object;
+
         await releaseReservation(
           sql,
           session.metadata?.reservationId
@@ -412,5 +434,13 @@ module.exports = async function handler(req, res) {
     return res.status(500).json({
       error: error.message || String(error)
     });
+  }
+}
+
+module.exports = handleWebhook;
+
+module.exports.config = {
+  api: {
+    bodyParser: false
   }
 };
